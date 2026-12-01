@@ -23,6 +23,8 @@ export const GerenciarPedidosApp = (function () {
     let _currentModalPedidoId = null; // ID do pedido aberto no modal
     let _enrichedProductsMap = {}; // Mapa para cachear dados de produtos do modal
     let _pedidosBroadcast = null;
+    let _selectedResponsaveisLp = new Set();
+    let _lpRespPrefsLoaded = false;
 
     function _initCrossTabSync() {
         if (_pedidosBroadcast) return;
@@ -247,7 +249,11 @@ export const GerenciarPedidosApp = (function () {
         _state.linhaProducaoCloseBtn = document.getElementById('close-production-line-modal-btn');
         _state.linhaProducaoPrintBtn = document.getElementById('print-production-line-btn');
         _state.linhaProducaoFilterTipo = document.getElementById('filter-tipo-lp');
-        _state.linhaProducaoFilterResp = document.getElementById('filter-responsavel-lp');
+        _state.linhaProducaoFilterRespContainer = document.getElementById('filter-responsavel-lp-container');
+        _state.linhaProducaoFilterRespBtn = document.getElementById('filter-responsavel-lp-btn');
+        _state.linhaProducaoFilterRespLabel = document.getElementById('filter-responsavel-lp-label');
+        _state.linhaProducaoFilterRespMenu = document.getElementById('filter-responsavel-lp-menu');
+        _state.linhaProducaoFilterRespOptions = document.getElementById('filter-responsavel-lp-options');
         _state.linhaProducaoFilterStatus = document.getElementById('filter-status-lp');
         _state.linhaProducaoFilterSearch = document.getElementById('filter-search-lp');
         _state.linhaProducaoFilterSearchClear = document.getElementById('filter-search-lp-clear');
@@ -881,10 +887,7 @@ export const GerenciarPedidosApp = (function () {
                 _showProductionLine();
             });
         }
-        if (_state.linhaProducaoFilterResp) _state.linhaProducaoFilterResp.addEventListener('change', () => {
-            _saveLinhaProducaoFilterPrefs();
-            _showProductionLine();
-        });
+        _bindLinhaProducaoRespDropdown();
         if (_state.linhaProducaoFilterStatus) {
             const lpPrefs = _loadLinhaProducaoFilterPrefs();
             if (lpPrefs.status && Array.from(_state.linhaProducaoFilterStatus.options).some(o => o.value === lpPrefs.status)) {
@@ -1184,7 +1187,8 @@ export const GerenciarPedidosApp = (function () {
             let baixarPdfUrl = '';
             let baixarXmlUrl = '';
             if (finalChaveAcesso) {
-                baixarPdfUrl = `${API_URLS.WEBHOOK_LAUNCH}/proxy-danfe?chaveAcesso=${finalChaveAcesso}&filename=${encodeURIComponent(safeFilenameForDownload)}`;
+                const fallbackParam = (linkDanfe && linkDanfe !== '#') ? `&fallbackUrl=${encodeURIComponent(linkDanfe)}` : '';
+                baixarPdfUrl = `${API_URLS.WEBHOOK_LAUNCH}/proxy-danfe?chaveAcesso=${finalChaveAcesso}&filename=${encodeURIComponent(safeFilenameForDownload)}${fallbackParam}`;
                 baixarXmlUrl = `${API_URLS.WEBHOOK_LAUNCH}/proxy-xml?chaveAcesso=${finalChaveAcesso}&filename=${encodeURIComponent(safeFilenameXmlForDownload)}`;
             } else if (linkDanfe && linkDanfe !== '#') {
                 baixarPdfUrl = `${API_URLS.WEBHOOK_LAUNCH}/proxy-pdf?url=${encodeURIComponent(linkDanfe)}&filename=${encodeURIComponent(safeFilenameForDownload)}`;
@@ -5661,13 +5665,154 @@ export const GerenciarPedidosApp = (function () {
         try {
             const prefs = {
                 tipo: _state.linhaProducaoFilterTipo ? _state.linhaProducaoFilterTipo.value : 'TODOS',
-                responsavel: _state.linhaProducaoFilterResp ? _state.linhaProducaoFilterResp.value : 'TODOS',
+                responsaveis: Array.from(_selectedResponsaveisLp),
                 status: _state.linhaProducaoFilterStatus ? _state.linhaProducaoFilterStatus.value : 'TODOS'
             };
             localStorage.setItem(STORAGE_KEY_LP_FILTERS, JSON.stringify(prefs));
         } catch (e) {
             console.warn('[LinhaProducao] Erro ao salvar preferências de filtro:', e);
         }
+    }
+
+    function _cacheLinhaProducaoRespElements() {
+        if (!_state.linhaProducaoFilterRespContainer) _state.linhaProducaoFilterRespContainer = document.getElementById('filter-responsavel-lp-container');
+        if (!_state.linhaProducaoFilterRespBtn) _state.linhaProducaoFilterRespBtn = document.getElementById('filter-responsavel-lp-btn');
+        if (!_state.linhaProducaoFilterRespLabel) _state.linhaProducaoFilterRespLabel = document.getElementById('filter-responsavel-lp-label');
+        if (!_state.linhaProducaoFilterRespMenu) _state.linhaProducaoFilterRespMenu = document.getElementById('filter-responsavel-lp-menu');
+        if (!_state.linhaProducaoFilterRespOptions) _state.linhaProducaoFilterRespOptions = document.getElementById('filter-responsavel-lp-options');
+    }
+
+    function _updateLinhaProducaoRespLabel() {
+        _cacheLinhaProducaoRespElements();
+        const labelEl = _state.linhaProducaoFilterRespLabel;
+        const btnEl = _state.linhaProducaoFilterRespBtn;
+        if (!labelEl) return;
+
+        if (_selectedResponsaveisLp.size === 0) {
+            labelEl.textContent = 'Todos';
+            if (btnEl) btnEl.title = 'Todos os responsáveis';
+            return;
+        }
+
+        const labels = Array.from(_selectedResponsaveisLp).map(v => v === 'SEM_RESP' ? 'Sem Responsável' : v);
+        if (labels.length === 1) {
+            labelEl.textContent = labels[0];
+        } else if (labels.length === 2) {
+            labelEl.textContent = labels.join(', ');
+        } else {
+            labelEl.textContent = `${labels.length} selecionados`;
+        }
+        if (btnEl) btnEl.title = labels.join(', ');
+    }
+
+    function _bindLinhaProducaoRespDropdown() {
+        _cacheLinhaProducaoRespElements();
+        const container = _state.linhaProducaoFilterRespContainer;
+        const btn = _state.linhaProducaoFilterRespBtn;
+        const menu = _state.linhaProducaoFilterRespMenu;
+        if (!container || !btn || !menu) return;
+
+        if (btn.dataset.lpRespBound !== 'true') {
+            btn.dataset.lpRespBound = 'true';
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                menu.classList.toggle('hidden');
+            });
+        }
+
+        if (!window._lpRespDocListenerBound) {
+            window._lpRespDocListenerBound = true;
+            document.addEventListener('click', (e) => {
+                const curContainer = document.getElementById('filter-responsavel-lp-container');
+                const curMenu = document.getElementById('filter-responsavel-lp-menu');
+                if (curContainer && curMenu && !curMenu.classList.contains('hidden') && !curContainer.contains(e.target)) {
+                    curMenu.classList.add('hidden');
+                }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    const curMenu = document.getElementById('filter-responsavel-lp-menu');
+                    if (curMenu && !curMenu.classList.contains('hidden')) {
+                        curMenu.classList.add('hidden');
+                    }
+                }
+            });
+        }
+    }
+
+    function _renderLinhaProducaoRespOptions(responsaveis, savedPrefs) {
+        _cacheLinhaProducaoRespElements();
+        _bindLinhaProducaoRespDropdown();
+        const optionsEl = _state.linhaProducaoFilterRespOptions;
+        if (!optionsEl) return;
+
+        if (!_lpRespPrefsLoaded && (_allPedidos.length > 0 || _preProducaoItems.length > 0 || _garantiaProducaoItems.length > 0)) {
+            _lpRespPrefsLoaded = true;
+            if (Array.isArray(savedPrefs.responsaveis)) {
+                _selectedResponsaveisLp = new Set(
+                    savedPrefs.responsaveis.map(v => String(v || '').toUpperCase().trim()).filter(v => v && v !== 'TODOS')
+                );
+            } else if (savedPrefs.responsavel && String(savedPrefs.responsavel).toUpperCase().trim() !== 'TODOS') {
+                _selectedResponsaveisLp = new Set([String(savedPrefs.responsavel).toUpperCase().trim()]);
+            }
+        }
+
+        if (_lpRespPrefsLoaded) {
+            const validSet = new Set(['SEM_RESP', ...responsaveis]);
+            for (const val of Array.from(_selectedResponsaveisLp)) {
+                if (!validSet.has(val)) {
+                    _selectedResponsaveisLp.delete(val);
+                }
+            }
+        }
+
+        const prevScroll = optionsEl.scrollTop;
+        const isAllSelected = _selectedResponsaveisLp.size === 0;
+        const escapeAttr = (str) => String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        const buildCheckboxRow = (value, labelText, checked, isTodos = false) => `
+            <label class="flex items-center justify-between px-3 py-2 hover:bg-blue-50/70 cursor-pointer transition-colors select-none text-sm text-gray-700 ${isTodos ? 'bg-gray-50/80 font-bold' : ''}">
+                <span class="flex items-center gap-2.5 min-w-0">
+                    <input type="checkbox" ${isTodos ? 'data-lp-resp-todos="true"' : `value="${escapeAttr(value)}" data-lp-resp-item="true"`} ${checked ? 'checked' : ''} class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer shrink-0">
+                    <span class="truncate">${escapeAttr(labelText)}</span>
+                </span>
+                ${isTodos && !isAllSelected ? '<span class="text-[11px] font-bold text-blue-600 hover:underline shrink-0 ml-2">Limpar</span>' : ''}
+            </label>
+        `;
+
+        let html = buildCheckboxRow('TODOS', 'Todos', isAllSelected, true);
+        html += buildCheckboxRow('SEM_RESP', 'Sem Responsável', _selectedResponsaveisLp.has('SEM_RESP'));
+        responsaveis.forEach(resp => {
+            html += buildCheckboxRow(resp, resp, _selectedResponsaveisLp.has(resp));
+        });
+
+        optionsEl.innerHTML = html;
+        optionsEl.scrollTop = prevScroll;
+
+        const todosCb = optionsEl.querySelector('input[data-lp-resp-todos="true"]');
+        if (todosCb) {
+            todosCb.addEventListener('change', () => {
+                _selectedResponsaveisLp.clear();
+                _saveLinhaProducaoFilterPrefs();
+                _showProductionLine();
+            });
+        }
+
+        optionsEl.querySelectorAll('input[data-lp-resp-item="true"]').forEach(cb => {
+            cb.addEventListener('change', () => {
+                const val = String(cb.value || '').toUpperCase().trim();
+                if (cb.checked) {
+                    _selectedResponsaveisLp.add(val);
+                } else {
+                    _selectedResponsaveisLp.delete(val);
+                }
+                _saveLinhaProducaoFilterPrefs();
+                _showProductionLine();
+            });
+        });
+
+        _updateLinhaProducaoRespLabel();
     }
 
     const STORAGE_KEY_LP_RESPONSAVEIS = 'mks_lp_responsaveis_cache';
@@ -6273,39 +6418,19 @@ export const GerenciarPedidosApp = (function () {
         });
         const responsaveis = Array.from(responsaveisSet).sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
-        // Atualizar options do select de filtro mantendo a seleção atual (ou restaurando salva)
-        if (_state.linhaProducaoFilterResp) {
-            let currentSelection = String(_state.linhaProducaoFilterResp.value || 'TODOS').toUpperCase();
-            if (_state.linhaProducaoFilterResp.dataset.prefsLoaded !== 'true' && (_allPedidos.length > 0 || _preProducaoItems.length > 0 || _garantiaProducaoItems.length > 0)) {
-                _state.linhaProducaoFilterResp.dataset.prefsLoaded = 'true';
-                if (savedPrefs.responsavel) currentSelection = String(savedPrefs.responsavel).toUpperCase();
-            }
-            let optionsHTML = '<option value="TODOS">Todos</option><option value="SEM_RESP">Sem Responsável</option>';
-            responsaveis.forEach(resp => {
-                optionsHTML += `<option value="${resp}">${resp}</option>`;
-            });
-            _state.linhaProducaoFilterResp.innerHTML = optionsHTML;
-            if (currentSelection === 'SEM_RESP' || responsaveis.includes(currentSelection)) {
-                _state.linhaProducaoFilterResp.value = currentSelection;
-            } else {
-                _state.linhaProducaoFilterResp.value = 'TODOS';
-            }
-        }
+        // Atualizar opções com checkbox de filtro mantendo seleções atuais (ou restaurando salvas)
+        _renderLinhaProducaoRespOptions(responsaveis, savedPrefs);
 
-        // Aplicar o filtro de Responsável se não for TODOS
-        if (_state.linhaProducaoFilterResp && _state.linhaProducaoFilterResp.value !== 'TODOS') {
-            const activeFilter = String(_state.linhaProducaoFilterResp.value).toUpperCase().trim();
-            if (activeFilter === 'SEM_RESP') {
-                itemsArray = itemsArray.filter(item => {
-                    const r = String(item.responsavel || '').trim().toUpperCase();
-                    return !r || r === '-' || r === 'SEM_RESP' || r === 'SEM RESPONSÁVEL';
-                });
-            } else {
-                itemsArray = itemsArray.filter(item => {
-                    const r = String(item.responsavel || '').trim().toUpperCase();
-                    return r === activeFilter;
-                });
-            }
+        // Aplicar o filtro de Responsável se houver selecionados
+        if (_selectedResponsaveisLp.size > 0) {
+            itemsArray = itemsArray.filter(item => {
+                const r = String(item.responsavel || '').trim().toUpperCase();
+                const isSemResp = !r || r === '-' || r === 'SEM_RESP' || r === 'SEM RESPONSÁVEL' || r === 'SEM RESPONSAVEL';
+                if (isSemResp) {
+                    return _selectedResponsaveisLp.has('SEM_RESP');
+                }
+                return _selectedResponsaveisLp.has(r);
+            });
         }
 
         // Aplicar o filtro de Situação se não for TODOS
@@ -6464,7 +6589,7 @@ export const GerenciarPedidosApp = (function () {
                                             <div class="w-16 h-16 bg-white rounded-xl border border-gray-100 shadow-sm flex items-center justify-center overflow-hidden">
                                                 <img id="lp-img-${item.codigo}-${domRef}" src="https://placehold.co/60x60/f8fafc/cbd5e1?text=..." 
                                                      class="max-w-full max-h-full object-contain"
-                                                     onerror="this.src='https://placehold.co/60x60/f8fafc/cbd5e1?text=?'">
+                                                     onerror="this.onerror=null; this.src='https://placehold.co/60x60/f8fafc/cbd5e1?text=?'">
                                             </div>
                                             <span class="text-[9px] font-black text-gray-400 uppercase tracking-tighter">SKU-${item.codigo}</span>
                                         </div>
@@ -6564,6 +6689,9 @@ export const GerenciarPedidosApp = (function () {
         if (!_state.linhaProducaoContent) return;
         
         const content = _state.linhaProducaoContent.innerHTML;
+        const selectedLabels = _selectedResponsaveisLp.size > 0
+            ? Array.from(_selectedResponsaveisLp).map(v => v === 'SEM_RESP' ? 'Sem Responsável' : v).join(', ')
+            : '';
         const printWindow = window.open('', '_blank');
         
         printWindow.document.write(`
@@ -6586,6 +6714,7 @@ export const GerenciarPedidosApp = (function () {
                         <div>
                             <h1 class="text-4xl font-black text-gray-800">LINHA DE PRODUÇÃO</h1>
                             <p class="text-gray-500 font-bold uppercase tracking-widest text-sm">MKS SERVICE - Relatório de Itens Pendentes</p>
+                            ${selectedLabels ? `<p class="text-blue-700 font-bold text-xs uppercase tracking-wider mt-1">Responsável: ${selectedLabels}</p>` : ''}
                         </div>
                         <div class="text-right">
                             <p class="text-sm font-bold text-gray-400 uppercase">Gerado em</p>
@@ -6687,9 +6816,8 @@ export const GerenciarPedidosApp = (function () {
             if (!_state.linhaProducaoFilterTipo) {
                 _state.linhaProducaoFilterTipo = document.getElementById('filter-tipo-lp');
             }
-            if (!_state.linhaProducaoFilterResp) {
-                _state.linhaProducaoFilterResp = document.getElementById('filter-responsavel-lp');
-            }
+            _cacheLinhaProducaoRespElements();
+            _bindLinhaProducaoRespDropdown();
             if (!_state.linhaProducaoFilterStatus) {
                 _state.linhaProducaoFilterStatus = document.getElementById('filter-status-lp');
             }
@@ -8315,51 +8443,46 @@ export const GerenciarPedidosApp = (function () {
     }
 })();
 
-// Função global para lidar com o download e exibir o spinner
-window.downloadDanfeWithSpinner = async function(url, filename, btn) {
+// Função global para lidar com o download e exibir o spinner com proteção contra travamento
+async function _downloadFileWithSpinner(url, filename, btn, label) {
+    if (!btn || btn.dataset.downloading === '1') return;
+
     const originalHtml = btn.innerHTML;
+    btn.dataset.downloading = '1';
     btn.innerHTML = `<svg class="animate-spin w-3 h-3 mr-1.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> BAIXANDO...`;
     btn.classList.add('opacity-75', 'cursor-wait');
     btn.style.pointerEvents = 'none';
 
-    try {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('Falha no download da DANFE.');
-        const blob = await response.blob();
-        const downloadUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = downloadUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(downloadUrl);
-    } catch (e) {
-        alert('Erro ao baixar DANFE: ' + e.message);
-    } finally {
-        btn.innerHTML = originalHtml;
-        btn.classList.remove('opacity-75', 'cursor-wait');
-        btn.style.pointerEvents = 'auto';
-    }
-};
-
-window.downloadXmlWithSpinner = async function(url, filename, btn) {
-    const originalHtml = btn.innerHTML;
-    btn.innerHTML = `<svg class="animate-spin w-3 h-3 mr-1.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> BAIXANDO...`;
-    btn.classList.add('opacity-75', 'cursor-wait');
-    btn.style.pointerEvents = 'none';
+    const controller = new AbortController();
+    const timeoutMs = 25000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-        const response = await fetch(url);
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            throw new Error('Sem conexão com a internet. Verifique sua rede e tente novamente.');
+        }
+
+        const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) {
-            let errorMsg = 'Falha no download do XML.';
+            let errorMsg = `Falha no download (${label}).`;
             try {
                 const errData = await response.json();
                 if (errData && errData.message) errorMsg = errData.message;
             } catch (_) {}
             throw new Error(errorMsg);
         }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('application/json')) {
+            const errData = await response.json().catch(() => null);
+            throw new Error((errData && errData.message) || `Resposta inválida do servidor (${label}).`);
+        }
+
         const blob = await response.blob();
+        if (!blob || blob.size === 0) {
+            throw new Error(`O arquivo ${label} retornou vazio.`);
+        }
+
         const downloadUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.style.display = 'none';
@@ -8367,14 +8490,33 @@ window.downloadXmlWithSpinner = async function(url, filename, btn) {
         a.download = filename;
         document.body.appendChild(a);
         a.click();
-        window.URL.revokeObjectURL(downloadUrl);
+        setTimeout(() => {
+            window.URL.revokeObjectURL(downloadUrl);
+            if (a.parentNode) a.parentNode.removeChild(a);
+        }, 1500);
     } catch (e) {
-        alert('Erro ao baixar XML: ' + e.message);
+        let msg = e && e.message ? e.message : 'Erro desconhecido';
+        if (e && e.name === 'AbortError') {
+            msg = 'Tempo limite excedido ao baixar o arquivo. Verifique sua conexão ou tente usar "Visualizar DANFE".';
+        } else if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('networkerror')) {
+            msg = 'Falha de conexão com o servidor (verifique sua internet/DNS) e tente novamente.';
+        }
+        alert(`Erro ao baixar ${label}: ${msg}`);
     } finally {
+        clearTimeout(timeoutId);
         btn.innerHTML = originalHtml;
         btn.classList.remove('opacity-75', 'cursor-wait');
         btn.style.pointerEvents = 'auto';
+        delete btn.dataset.downloading;
     }
+}
+
+window.downloadDanfeWithSpinner = function(url, filename, btn) {
+    return _downloadFileWithSpinner(url, filename, btn, 'DANFE');
+};
+
+window.downloadXmlWithSpinner = function(url, filename, btn) {
+    return _downloadFileWithSpinner(url, filename, btn, 'XML');
 };
 
 window.syncNfeBling = async function(btn) {

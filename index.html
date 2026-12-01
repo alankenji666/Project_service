@@ -1594,7 +1594,40 @@
                             </div>
                         </div>
 
-                                                  <div class="mb-4">
+                        <div id="satg-modal-mo-container" class="mb-6 hidden">
+                            <div class="flex items-center justify-between border-b pb-1 mb-2">
+                                <h4 class="font-bold text-gray-700 flex items-center gap-1.5">
+                                    <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                                    Mão de Obra Vinculada: <span id="satg-modal-mo-id" class="font-mono text-indigo-600 text-xs ml-1"></span>
+                                </h4>
+                                <button type="button" id="satg-modal-mo-edit-btn" class="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                    Editar M.O
+                                </button>
+                            </div>
+                            <div class="bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm mb-3">
+                                    <div class="bg-white p-2.5 rounded-lg border border-indigo-50 shadow-xs">
+                                        <span class="text-gray-500 block text-xs font-semibold uppercase">Situação</span>
+                                        <span class="font-bold text-gray-800" id="satg-modal-mo-situacao">-</span>
+                                    </div>
+                                    <div class="bg-white p-2.5 rounded-lg border border-indigo-50 shadow-xs">
+                                        <span class="text-gray-500 block text-xs font-semibold uppercase">Deslocamento</span>
+                                        <span class="font-bold text-gray-800" id="satg-modal-mo-deslocamento">-</span>
+                                    </div>
+                                    <div class="bg-white p-2.5 rounded-lg border border-indigo-50 shadow-xs">
+                                        <span class="text-gray-500 block text-xs font-semibold uppercase">Valor de Mão de Obra</span>
+                                        <span class="font-bold text-emerald-600" id="satg-modal-mo-valor">-</span>
+                                    </div>
+                                </div>
+                                <div id="satg-modal-mo-desc-wrapper" class="bg-white p-2.5 rounded-lg border border-indigo-50 shadow-xs hidden">
+                                    <span class="text-gray-500 block text-xs font-semibold uppercase mb-1">Descrição do Serviço</span>
+                                    <p class="text-sm text-gray-800 whitespace-pre-wrap" id="satg-modal-mo-descricao">-</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
                               <label class="block font-bold text-gray-700 mb-2">Avaliação Interna (Constatação do Problema) *</label>
                               <textarea id="satg-modal-observacao" rows="3" class="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-colors resize-none mb-4" placeholder="Escreva a avaliação técnica aqui..."></textarea>
                               
@@ -4908,12 +4941,16 @@
                     <p class="text-sm text-gray-500">Itens agregados de todos os pedidos "Em Produção"</p>
                 </div>
                 <div class="flex items-center gap-3 flex-wrap justify-end">
-                    <div class="flex items-center gap-2">
-                        <label for="filter-responsavel-lp" class="text-sm font-bold text-gray-600">Responsável:</label>
-                        <select id="filter-responsavel-lp" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
-                            <option value="TODOS">Todos</option>
-                            <option value="SEM_RESP">Sem Responsável</option>
-                        </select>
+                    <div class="flex items-center gap-2 relative" id="filter-responsavel-lp-container">
+                        <span class="text-sm font-bold text-gray-600">Responsável:</span>
+                        <button type="button" id="filter-responsavel-lp-btn" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors flex items-center justify-between gap-2 min-w-[155px] max-w-[230px]">
+                            <span id="filter-responsavel-lp-label" class="truncate font-medium">Todos</span>
+                            <svg class="w-4 h-4 text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </button>
+                        <div id="filter-responsavel-lp-menu" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white border border-gray-200 rounded-xl shadow-xl z-[80] overflow-hidden">
+                            <div id="filter-responsavel-lp-options" class="max-h-72 overflow-y-auto py-1 divide-y divide-gray-50">
+                            </div>
+                        </div>
                     </div>
                     <div class="flex items-center gap-2">
                         <label for="filter-status-lp" class="text-sm font-bold text-gray-600">Situação:</label>

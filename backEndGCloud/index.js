@@ -999,41 +999,125 @@ const pedidosFabricaRouter = createRequisicoesListaRouter(
 );
 app.use('/pedidos-fabrica', pedidosFabricaRouter);
 
+let _proxyBlingToken = null;
+let _proxyBlingTokenExpiresAt = 0;
+
+/**
+ * Obtém o token de acesso do Bling via Apps Script com cache em memória (25 min) e retry.
+ */
+async function _getProxyBlingToken(forceRefresh = false) {
+    if (!forceRefresh && _proxyBlingToken && Date.now() < _proxyBlingTokenExpiresAt) {
+        return _proxyBlingToken;
+    }
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const tokenRes = await axios.get(APPS_SCRIPT_TOKEN_URL, { timeout: 10000 });
+            const accessToken = tokenRes.data && (tokenRes.data.access_token || tokenRes.data.accessToken);
+            if (!accessToken) {
+                throw new Error('Token de acesso não retornado pelo Apps Script.');
+            }
+            _proxyBlingToken = accessToken;
+            _proxyBlingTokenExpiresAt = Date.now() + (25 * 60 * 1000);
+            return accessToken;
+        } catch (err) {
+            lastErr = err;
+            if (attempt < 2) {
+                await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+            }
+        }
+    }
+    throw lastErr || new Error('Falha ao obter token do Bling.');
+}
+
+/**
+ * Baixa o documento (pdf ou xml) da API V3 do Bling com timeout e retry automático em 401/429/5xx.
+ */
+async function _fetchBlingNfeDocumento(chaveAcesso, formato = 'pdf') {
+    const zlib = require('zlib');
+    const blingUrl = `${BLING_API_BASE_URL}/nfe/documento/${chaveAcesso}?formato=${formato}`;
+    let forceRefresh = false;
+    let lastErr;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const accessToken = await _getProxyBlingToken(forceRefresh);
+            forceRefresh = false;
+
+            const blingResponse = await axios.get(blingUrl, {
+                headers: { 'Authorization': `Bearer ${accessToken}`, 'enable-jwt': '1' },
+                timeout: 20000
+            });
+
+            if (!blingResponse.data || !blingResponse.data.data || !blingResponse.data.data[0]) {
+                throw new Error(`Conteúdo do ${formato.toUpperCase()} não encontrado no retorno da API do Bling.`);
+            }
+
+            const base64Data = blingResponse.data.data[0].conteudo;
+            const compressedBuf = Buffer.from(base64Data, 'base64');
+            try {
+                return zlib.gunzipSync(compressedBuf);
+            } catch (_) {
+                return compressedBuf;
+            }
+        } catch (err) {
+            lastErr = err;
+            const status = err.response && err.response.status;
+            const isTransient = !status || status === 429 || status >= 500 || err.code === 'ECONNABORTED';
+            if (status === 401 && attempt < 2) {
+                forceRefresh = true;
+                continue;
+            }
+            if (isTransient && attempt < 2) {
+                await new Promise(r => setTimeout(r, 900 * (attempt + 1)));
+                continue;
+            }
+            throw err;
+        }
+    }
+    throw lastErr;
+}
+
+async function _fetchFallbackDanfePdf(linkUrl) {
+    const response = await axios({
+        url: decodeURIComponent(linkUrl),
+        method: 'GET',
+        responseType: 'arraybuffer',
+        timeout: 15000
+    });
+    const buf = Buffer.from(response.data);
+    const contentType = String(response.headers['content-type'] || '').toLowerCase();
+    const isPdfMagic = buf.length > 4 && buf.slice(0, 4).toString('utf8') === '%PDF';
+    if (!isPdfMagic && !contentType.includes('application/pdf')) {
+        throw new Error('Link alternativo da DANFE não retornou um arquivo PDF válido.');
+    }
+    return buf;
+}
+
 // Proxy DANFE PDF em Base64 direto do Bling V3
 app.get('/proxy-danfe', async (req, res, next) => {
     try {
-        const { chaveAcesso, filename } = req.query;
-        if (!chaveAcesso) {
+        const { chaveAcesso, filename, fallbackUrl } = req.query;
+        if (!chaveAcesso && !fallbackUrl) {
             const error = new Error('A chaveAcesso é obrigatória.');
             error.statusCode = 400;
             throw error;
         }
 
-        // Obtém o token
-        const tokenRes = await axios.get(APPS_SCRIPT_TOKEN_URL);
-        const accessToken = tokenRes.data.access_token || tokenRes.data.accessToken;
-
-        // Chama a API V3 do Bling para obter o base64
-        const blingUrl = `${BLING_API_BASE_URL}/nfe/documento/${chaveAcesso}?formato=pdf`;
-        const blingResponse = await axios.get(blingUrl, {
-            headers: { 'Authorization': `Bearer ${accessToken}`, 'enable-jwt': '1' }
-        });
-
-        if (!blingResponse.data || !blingResponse.data.data || !blingResponse.data.data[0]) {
-            throw new Error('Conteúdo do PDF não encontrado no retorno da API do Bling.');
-        }
-
-        const base64Data = blingResponse.data.data[0].conteudo;
-        const compressedBuf = Buffer.from(base64Data, 'base64');
-        const zlib = require('zlib');
-        
-        let pdfBuffer = compressedBuf;
+        let pdfBuffer;
         try {
-            // A API do Bling V3 retorna o PDF em Base64 comprimido em GZIP
-            pdfBuffer = zlib.gunzipSync(compressedBuf);
-        } catch(e) {
-            // Caso em algum momento a API retorne o PDF sem compressão
-            pdfBuffer = compressedBuf;
+            if (chaveAcesso) {
+                pdfBuffer = await _fetchBlingNfeDocumento(chaveAcesso, 'pdf');
+            } else {
+                pdfBuffer = await _fetchFallbackDanfePdf(fallbackUrl);
+            }
+        } catch (blingErr) {
+            if (fallbackUrl && chaveAcesso) {
+                console.warn(`[proxy-danfe] Falha na API V3 para ${chaveAcesso}, tentando fallbackUrl:`, blingErr.message);
+                pdfBuffer = await _fetchFallbackDanfePdf(fallbackUrl);
+            } else {
+                throw blingErr;
+            }
         }
 
         res.setHeader('Content-Type', 'application/pdf');
@@ -1057,32 +1141,7 @@ app.get('/proxy-xml', async (req, res, next) => {
             throw error;
         }
 
-        // Obtém o token
-        const tokenRes = await axios.get(APPS_SCRIPT_TOKEN_URL);
-        const accessToken = tokenRes.data.access_token || tokenRes.data.accessToken;
-
-        // Chama a API V3 do Bling para obter o base64 do XML
-        const blingUrl = `${BLING_API_BASE_URL}/nfe/documento/${chaveAcesso}?formato=xml`;
-        const blingResponse = await axios.get(blingUrl, {
-            headers: { 'Authorization': `Bearer ${accessToken}`, 'enable-jwt': '1' }
-        });
-
-        if (!blingResponse.data || !blingResponse.data.data || !blingResponse.data.data[0]) {
-            throw new Error('Conteúdo do XML não encontrado no retorno da API do Bling.');
-        }
-
-        const base64Data = blingResponse.data.data[0].conteudo;
-        const compressedBuf = Buffer.from(base64Data, 'base64');
-        const zlib = require('zlib');
-        
-        let xmlBuffer = compressedBuf;
-        try {
-            // A API do Bling V3 retorna o documento em Base64 comprimido em GZIP
-            xmlBuffer = zlib.gunzipSync(compressedBuf);
-        } catch(e) {
-            // Caso em algum momento a API retorne sem compressão
-            xmlBuffer = compressedBuf;
-        }
+        const xmlBuffer = await _fetchBlingNfeDocumento(chaveAcesso, 'xml');
 
         res.setHeader('Content-Type', 'application/xml; charset=utf-8');
         const safeFilename = filename ? decodeURIComponent(filename).replace(/[^a-zA-Z0-9.\-_ ]/g, '') : 'NFe.xml';
@@ -1108,7 +1167,8 @@ app.get('/proxy-pdf', async (req, res, next) => {
         const response = await axios({
             url: decodeURIComponent(url),
             method: 'GET',
-            responseType: 'stream'
+            responseType: 'stream',
+            timeout: 20000
         });
 
         res.setHeader('Content-Type', 'application/pdf');
@@ -1143,32 +1203,22 @@ app.post('/proxy-email-danfe', async (req, res, next) => {
 
         // Passo 1: Baixar o PDF
         if (chaveAcesso) {
-            const tokenRes = await axios.get(APPS_SCRIPT_TOKEN_URL);
-            const accessToken = tokenRes.data.access_token || tokenRes.data.accessToken;
-
-            const blingUrl = `${BLING_API_BASE_URL}/nfe/documento/${chaveAcesso}?formato=pdf`;
-            const blingResponse = await axios.get(blingUrl, {
-                headers: { 'Authorization': `Bearer ${accessToken}`, 'enable-jwt': '1' }
-            });
-
-            if (!blingResponse.data || !blingResponse.data.data || !blingResponse.data.data[0]) {
-                throw new Error('Conteúdo do PDF não encontrado no retorno da API do Bling.');
-            }
-
-            const base64Data = blingResponse.data.data[0].conteudo;
-            const compressedBuf = Buffer.from(base64Data, 'base64');
-            const zlib = require('zlib');
-            
             try {
-                pdfBuffer = zlib.gunzipSync(compressedBuf);
-            } catch(e) {
-                pdfBuffer = compressedBuf;
+                pdfBuffer = await _fetchBlingNfeDocumento(chaveAcesso, 'pdf');
+            } catch (blingErr) {
+                if (linkDanfe) {
+                    console.warn(`[proxy-email-danfe] Falha na API V3 para ${chaveAcesso}, tentando linkDanfe:`, blingErr.message);
+                    pdfBuffer = await _fetchFallbackDanfePdf(linkDanfe);
+                } else {
+                    throw blingErr;
+                }
             }
         } else if (linkDanfe) {
             const response = await axios({
                 url: decodeURIComponent(linkDanfe),
                 method: 'GET',
-                responseType: 'arraybuffer'
+                responseType: 'arraybuffer',
+                timeout: 20000
             });
             pdfBuffer = Buffer.from(response.data, 'binary');
         }

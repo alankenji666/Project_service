@@ -52,6 +52,8 @@ export const GerenciarGarantiaApp = (function () {
 
     let _servicosMoData = [];
     let _retornoItemData = [];
+    let _satgFetchPromise = null;
+    let _satgHasAttemptedLoad = false;
 
     // Referências do DOM - SatG
     let _satgContainer;
@@ -474,6 +476,19 @@ export const GerenciarGarantiaApp = (function () {
      * Modal Serviço (M.O)
      * =========================================
      */
+    function _formatMoCurrency(val) {
+        if (val === undefined || val === null) return '-';
+        const s = String(val).trim();
+        if (!s) return '-';
+        if (s.startsWith('R$')) return s;
+        const clean = s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '');
+        const num = parseFloat(clean);
+        if (!isNaN(num)) {
+            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(num);
+        }
+        return s;
+    }
+
     function _openServicoMoModal(req, servicoMoObj = null, initialSituacao = null) {
         const modal = document.getElementById('modal-servico-mo');
         if (!modal) return;
@@ -588,6 +603,29 @@ export const GerenciarGarantiaApp = (function () {
                     });
                     if (!res.ok) throw new Error();
                     
+                    let existingMo = _servicosMoData.find(m => String(m.idServicoMO || '').trim() === String(payload.idServicoMO).trim());
+                    if (existingMo) {
+                        existingMo.situacao = payload.situacao;
+                        existingMo.deslocamento = payload.deslocamento;
+                        existingMo.valorMO = payload.valorMO;
+                        existingMo.descricao = payload.descricao;
+                    } else {
+                        _servicosMoData.push({
+                            idServicoMO: payload.idServicoMO,
+                            situacao: payload.situacao,
+                            deslocamento: payload.deslocamento,
+                            valorMO: payload.valorMO,
+                            descricao: payload.descricao
+                        });
+                    }
+
+                    if (_currentActiveSatgReq && String(_currentActiveSatgReq.rowIndex) === String(payload.satgRowIndex)) {
+                        _currentActiveSatgReq.idServicoMO = payload.idServicoMO;
+                        if (_modalSatg && !_modalSatg.classList.contains('hidden')) {
+                            _openSatgModal(_currentActiveSatgReq);
+                        }
+                    }
+
                     closeModal();
                     _fetchSatGData();
                 } catch (err) {
@@ -3651,77 +3689,87 @@ export const GerenciarGarantiaApp = (function () {
     }
 
     async function _fetchSatGData(isSilent = false) {
-        if (!_satgTableContent) return;
-        
-        if (!isSilent) {
+        if (!isSilent && !_satgTableContent) return;
+        if (_satgFetchPromise) return _satgFetchPromise;
+
+        if (!isSilent && _satgTableContent) {
             _satgTableContent.innerHTML = '<tr><td colspan="8" class="text-center py-8"><div class="flex flex-col items-center"><svg class="animate-spin h-8 w-8 text-purple-500 mb-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span class="text-sm text-gray-500">Buscando solicitações...</span></div></td></tr>';
         }
 
-        try {
-            const [response, moResponse, retornoResponse] = await Promise.all([
-                fetch(API_URLS.GARANTIA_SATG),
-                fetch(API_URLS.GARANTIA_SERVICOS_MO).catch(() => ({ ok: false })),
-                fetch(API_URLS.GARANTIA_RETORNO_ITEM).catch(() => ({ ok: false }))
-            ]);
-            if (!response.ok) throw new Error('Falha ao carregar SatG');
-            
-            let data = await response.json();
-            data.reverse(); // Inverte o array recém-criado ANTES de salvar na variável global
-            _satgData = data;
+        _satgFetchPromise = (async () => {
+            try {
+                const [response, moResponse, retornoResponse] = await Promise.all([
+                    fetch(API_URLS.GARANTIA_SATG),
+                    fetch(API_URLS.GARANTIA_SERVICOS_MO).catch(() => ({ ok: false })),
+                    fetch(API_URLS.GARANTIA_RETORNO_ITEM).catch(() => ({ ok: false }))
+                ]);
+                if (!response.ok) throw new Error('Falha ao carregar SatG');
 
-            if (moResponse && moResponse.ok) {
-                const moData = await moResponse.json();
-                _servicosMoData = Array.isArray(moData) ? moData : [];
-            }
-            if (retornoResponse && retornoResponse.ok) {
-                const retData = await retornoResponse.json();
-                _retornoItemData = Array.isArray(retData) ? retData : [];
-            }
-            
-            // Carregar pedidos e itens detalhados se a lista estiver vazia ou se for uma atualização de sync (isSilent)
-            if (_pedidosGarantiaData.length === 0 || _itensDetalhadoGarantiaData.length === 0 || isSilent) {
-                try {
-                    const shouldFetchPed = _pedidosGarantiaData.length === 0 || isSilent;
-                    const shouldFetchDet = _itensDetalhadoGarantiaData.length === 0 || isSilent;
-                    const [pedRes, detRes] = await Promise.all([
-                        shouldFetchPed ? fetch(API_URLS.GARANTIA_PEDIDO) : Promise.resolve(null),
-                        shouldFetchDet ? fetch(API_URLS.GARANTIA_ITENS_DETALHE).catch(() => ({ ok: false })) : Promise.resolve(null)
-                    ]);
-                    if (pedRes && pedRes.ok) {
-                        const pedData = await pedRes.json();
-                        let pData = Array.isArray(pedData) ? pedData : (pedData.data || []);
-                        pData.reverse(); // Evita dupla inversão em requisições paralelas
-                        _pedidosGarantiaData = pData;
-                    }
-                    if (detRes && detRes.ok) {
-                        const detData = await detRes.json();
-                        _itensDetalhadoGarantiaData = detData.data || [];
-                    }
-                } catch (e) {
-                    console.warn("Erro ao buscar pedidos ou detalhes silenciosamente:", e);
+                let data = await response.json();
+                data.reverse(); // Inverte o array recém-criado ANTES de salvar na variável global
+                _satgData = data;
+                _satgHasAttemptedLoad = true;
+
+                if (moResponse && moResponse.ok) {
+                    const moData = await moResponse.json();
+                    _servicosMoData = Array.isArray(moData) ? moData : [];
                 }
-            }
-            
-            if (_satgBadgeCount) {
-                const aguardandoCount = _satgData.filter(d => !_isSatgFinalizado(d) && String(d.status || '').toUpperCase() === 'EM ANALISE').length;
-                if (aguardandoCount > 0) {
-                    _satgBadgeCount.innerText = aguardandoCount;
-                    _satgBadgeCount.classList.remove('hidden');
-                } else {
-                    _satgBadgeCount.classList.add('hidden');
+                if (retornoResponse && retornoResponse.ok) {
+                    const retData = await retornoResponse.json();
+                    _retornoItemData = Array.isArray(retData) ? retData : [];
                 }
+
+                // Carregar pedidos e itens detalhados se a lista estiver vazia ou se for uma atualização de sync (isSilent)
+                if (_pedidosGarantiaData.length === 0 || _itensDetalhadoGarantiaData.length === 0 || isSilent) {
+                    try {
+                        const shouldFetchPed = _pedidosGarantiaData.length === 0 || isSilent;
+                        const shouldFetchDet = _itensDetalhadoGarantiaData.length === 0 || isSilent;
+                        const [pedRes, detRes] = await Promise.all([
+                            shouldFetchPed ? fetch(API_URLS.GARANTIA_PEDIDO) : Promise.resolve(null),
+                            shouldFetchDet ? fetch(API_URLS.GARANTIA_ITENS_DETALHE).catch(() => ({ ok: false })) : Promise.resolve(null)
+                        ]);
+                        if (pedRes && pedRes.ok) {
+                            const pedData = await pedRes.json();
+                            let pData = Array.isArray(pedData) ? pedData : (pedData.data || []);
+                            pData.reverse(); // Evita dupla inversão em requisições paralelas
+                            _pedidosGarantiaData = pData;
+                        }
+                        if (detRes && detRes.ok) {
+                            const detData = await detRes.json();
+                            _itensDetalhadoGarantiaData = detData.data || [];
+                        }
+                    } catch (e) {
+                        console.warn("Erro ao buscar pedidos ou detalhes silenciosamente:", e);
+                    }
+                }
+
+                if (_satgBadgeCount) {
+                    const aguardandoCount = _satgData.filter(d => !_isSatgFinalizado(d) && String(d.status || '').toUpperCase() === 'EM ANALISE').length;
+                    if (aguardandoCount > 0) {
+                        _satgBadgeCount.innerText = aguardandoCount;
+                        _satgBadgeCount.classList.remove('hidden');
+                    } else {
+                        _satgBadgeCount.classList.add('hidden');
+                    }
+                }
+
+                if (_satgFilterBtn) _satgFilterBtn.parentElement.classList.add('hidden');
+
+                await _fetchResponsaveisList();
+                if (_satgTableContent) {
+                    _applySatgFilters();
+                }
+            } catch (error) {
+                console.error('Erro ao buscar SatG:', error);
+                if (_satgTableContent && !isSilent) {
+                    _satgTableContent.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Erro ao carregar dados.</td></tr>';
+                }
+            } finally {
+                _satgFetchPromise = null;
             }
+        })();
 
-            
-        if (_satgFilterBtn) _satgFilterBtn.parentElement.classList.add('hidden');
-        // (Removido: Ocultação movida para _showView)
-
-        await _fetchResponsaveisList();
-        _applySatgFilters();
-        } catch (error) {
-            console.error('Erro ao buscar SatG:', error);
-            _satgTableContent.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Erro ao carregar dados.</td></tr>';
-        }
+        return _satgFetchPromise;
     }
 
     function _applySatgFilters() {
@@ -5192,6 +5240,55 @@ export const GerenciarGarantiaApp = (function () {
                 elAcaoPecas.classList.remove('bg-gray-100', 'cursor-default');
             }
         }
+
+        const moContainer = document.getElementById('satg-modal-mo-container');
+        if (moContainer) {
+            const idMo = String(req.idServicoMO || '').trim();
+            const servicoMoObj = (idMo && typeof _servicosMoData !== 'undefined')
+                ? _servicosMoData.find(m => String(m.idServicoMO || '').trim() === idMo)
+                : null;
+            const situacaoMoRaw = servicoMoObj ? (servicoMoObj.situacao || 'Em Andamento') : 'Não Possui';
+            const situacaoMoUpper = situacaoMoRaw.toUpperCase();
+            const isMoCancelado = situacaoMoUpper === 'CANCELADO' || situacaoMoUpper === 'NÃO POSSUI' || situacaoMoUpper === 'NAO POSSUI';
+            const isMoAtivo = !!(servicoMoObj && servicoMoObj.idServicoMO && !isMoCancelado);
+
+            if (isMoAtivo) {
+                moContainer.classList.remove('hidden');
+                const elId = document.getElementById('satg-modal-mo-id');
+                if (elId) elId.innerText = servicoMoObj.idServicoMO || '';
+                const elSit = document.getElementById('satg-modal-mo-situacao');
+                if (elSit) elSit.innerText = servicoMoObj.situacao || 'Em Andamento';
+                const elDesl = document.getElementById('satg-modal-mo-deslocamento');
+                if (elDesl) elDesl.innerText = _formatMoCurrency(servicoMoObj.deslocamento);
+                const elVal = document.getElementById('satg-modal-mo-valor');
+                if (elVal) elVal.innerText = _formatMoCurrency(servicoMoObj.valorMO);
+                
+                const descWrap = document.getElementById('satg-modal-mo-desc-wrapper');
+                const descEl = document.getElementById('satg-modal-mo-descricao');
+                if (descWrap && descEl) {
+                    if (servicoMoObj.descricao && String(servicoMoObj.descricao).trim()) {
+                        descWrap.classList.remove('hidden');
+                        descEl.innerText = servicoMoObj.descricao;
+                    } else {
+                        descWrap.classList.add('hidden');
+                    }
+                }
+
+                const editBtn = document.getElementById('satg-modal-mo-edit-btn');
+                if (editBtn) {
+                    if (isReadOnly) {
+                        editBtn.classList.add('hidden');
+                    } else {
+                        editBtn.classList.remove('hidden');
+                        editBtn.onclick = () => {
+                            _openServicoMoModal(req, servicoMoObj);
+                        };
+                    }
+                }
+            } else {
+                moContainer.classList.add('hidden');
+            }
+        }
         
         const downloadBtn = document.getElementById('modal-satg-download-btn');
         const btnRecusar = document.getElementById('btn-recusar-satg');
@@ -5288,8 +5385,57 @@ export const GerenciarGarantiaApp = (function () {
             badgeSemOrcamento.classList.add('hidden');
             badgeSemOrcamento.classList.remove('inline-flex');
         }
+        const moContainer = document.getElementById('satg-modal-mo-container');
+        if (moContainer) {
+            moContainer.classList.add('hidden');
+        }
         _currentSatgRowIndex = null;
         _currentActiveSatgReq = null;
+    }
+
+    function _getMoPrintHtml(req, hidePrices = false) {
+        if (!req) return '';
+        const idMo = String(req.idServicoMO || '').trim();
+        const servicoMoObj = (idMo && typeof _servicosMoData !== 'undefined')
+            ? _servicosMoData.find(m => String(m.idServicoMO || '').trim() === idMo)
+            : null;
+        const situacaoMoRaw = servicoMoObj ? (servicoMoObj.situacao || 'Em Andamento') : 'Não Possui';
+        const situacaoMoUpper = situacaoMoRaw.toUpperCase();
+        const isMoCancelado = situacaoMoUpper === 'CANCELADO' || situacaoMoUpper === 'NÃO POSSUI' || situacaoMoUpper === 'NAO POSSUI';
+        const isMoAtivo = !!(servicoMoObj && servicoMoObj.idServicoMO && !isMoCancelado);
+
+        if (!isMoAtivo) return '';
+
+        const deslocamentoFmt = _formatMoCurrency(servicoMoObj.deslocamento);
+        const valorMoFmt = _formatMoCurrency(servicoMoObj.valorMO);
+
+        return `
+            <div class="section" style="margin-top: 15px;">
+                <div class="section-title">Mão de Obra Vinculada: ${servicoMoObj.idServicoMO}</div>
+                <div class="grid" style="margin-top: 6px;">
+                    <div class="field" style="flex: 1;">
+                        <span class="field-label">Situação</span>
+                        <span class="field-value">${servicoMoObj.situacao || 'Em Andamento'}</span>
+                    </div>
+                    ${hidePrices ? '' : `
+                    <div class="field" style="flex: 1;">
+                        <span class="field-label">Deslocamento</span>
+                        <span class="field-value">${deslocamentoFmt}</span>
+                    </div>
+                    <div class="field" style="flex: 1;">
+                        <span class="field-label">Valor de Mão de Obra</span>
+                        <span class="field-value">${valorMoFmt}</span>
+                    </div>
+                    `}
+                </div>
+                ${servicoMoObj.descricao && String(servicoMoObj.descricao).trim() ? `
+                <div class="problema-box" style="background: #f8fafc; border-color: #cbd5e1; margin-top: 6px;">
+                    <span class="problema-label" style="color: #475569;">Descrição do Serviço</span>
+                    <div style="font-size: 13px; color: #1e293b; white-space: pre-wrap;">${servicoMoObj.descricao}</div>
+                </div>
+                ` : ''}
+            </div>
+        `;
     }
 
     function _getPedidoPrintHtml(idPedido, hidePrices = false) {
@@ -5432,7 +5578,7 @@ export const GerenciarGarantiaApp = (function () {
         const colSpanTotal = hidePrices ? 2 : 4;
 
         return `
-            <div class="section" style="margin-top: 40px;">
+            <div class="section" style="margin-top: 20px;">
                 <div class="section-title">Orçamento Vinculado: ${pedido.numero || '-'}</div>
                 
                 <div style="margin-top: 15px;">
@@ -5630,6 +5776,8 @@ export const GerenciarGarantiaApp = (function () {
                         <div style="font-size: 14px; white-space: pre-wrap;">${req.observacao || '-'}</div>
                     </div>
                 </div>
+                
+                ${_getMoPrintHtml(req, hidePrices)}
                 
                 ${_getPedidoPrintHtml(req.idPedido, hidePrices)}
                 
@@ -5921,6 +6069,60 @@ export const GerenciarGarantiaApp = (function () {
             margin: [0, 2, 0, 6]
         });
 
+        // 3.5 Mão de Obra Vinculada
+        const idMoPdf = String(req.idServicoMO || '').trim();
+        const servicoMoObjPdf = (idMoPdf && typeof _servicosMoData !== 'undefined')
+            ? _servicosMoData.find(m => String(m.idServicoMO || '').trim() === idMoPdf)
+            : null;
+        const situacaoMoRawPdf = servicoMoObjPdf ? (servicoMoObjPdf.situacao || 'Em Andamento') : 'Não Possui';
+        const situacaoMoUpperPdf = situacaoMoRawPdf.toUpperCase();
+        const isMoCanceladoPdf = situacaoMoUpperPdf === 'CANCELADO' || situacaoMoUpperPdf === 'NÃO POSSUI' || situacaoMoUpperPdf === 'NAO POSSUI';
+        const isMoAtivoPdf = !!(servicoMoObjPdf && servicoMoObjPdf.idServicoMO && !isMoCanceladoPdf);
+
+        if (isMoAtivoPdf) {
+            const deslocamentoFmt = _formatMoCurrency(servicoMoObjPdf.deslocamento);
+            const valorMoFmt = _formatMoCurrency(servicoMoObjPdf.valorMO);
+
+            content.push(sectionHeader(`Mão de Obra Vinculada: ${servicoMoObjPdf.idServicoMO}`));
+            content.push({
+                columns: [
+                    { width: '34%', ...fieldCard('Situação', servicoMoObjPdf.situacao || 'Em Andamento') },
+                    { width: '33%', ...fieldCard('Deslocamento', deslocamentoFmt) },
+                    { width: '33%', ...fieldCard('Valor de Mão de Obra', valorMoFmt) }
+                ],
+                columnGap: 5,
+                margin: [0, 0, 0, 4]
+            });
+
+            if (servicoMoObjPdf.descricao && String(servicoMoObjPdf.descricao).trim()) {
+                content.push({
+                    table: {
+                        widths: ['*'],
+                        body: [[
+                            {
+                                stack: [
+                                    { text: 'DESCRIÇÃO DO SERVIÇO', fontSize: 6.5, bold: true, color: '#475569', margin: [0, 0, 0, 2] },
+                                    { text: String(servicoMoObjPdf.descricao || '-'), fontSize: 8.5, color: '#1e293b' }
+                                ],
+                                fillColor: '#f8fafc'
+                            }
+                        ]]
+                    },
+                    layout: {
+                        hLineWidth: () => 0.75,
+                        vLineWidth: () => 0.75,
+                        hLineColor: () => '#cbd5e1',
+                        vLineColor: () => '#cbd5e1',
+                        paddingLeft: () => 6,
+                        paddingRight: () => 6,
+                        paddingTop: () => 4,
+                        paddingBottom: () => 4
+                    },
+                    margin: [0, 0, 0, 6]
+                });
+            }
+        }
+
         // 4. Orçamento Vinculado
         if (dadosOrcamento) {
             content.push(sectionHeader(`Orçamento Vinculado: ${dadosOrcamento.numero}`));
@@ -6191,6 +6393,8 @@ export const GerenciarGarantiaApp = (function () {
                         <div style="font-size: 14px; white-space: pre-wrap;">${req.observacao || '-'}</div>
                     </div>
                 </div>
+                
+                ${_getMoPrintHtml(req, false)}
                 
                 ${_getPedidoPrintHtml(req.idPedido)}
             </div>
@@ -7292,10 +7496,14 @@ export const GerenciarGarantiaApp = (function () {
 
     function getSatgResponsavel(idPedido, orcamento) {
         if (!_satgData || _satgData.length === 0) {
-            if (typeof _fetchSatGData === 'function') {
+            if (!_satgHasAttemptedLoad && typeof _fetchSatGData === 'function') {
+                _satgHasAttemptedLoad = true;
                 _fetchSatGData(true).then(() => {
-                    if (window.GerenciarPedidosApp && typeof window.GerenciarPedidosApp.showProductionLine === 'function') {
-                        window.GerenciarPedidosApp.showProductionLine();
+                    if (_satgData && _satgData.length > 0 && window.GerenciarPedidosApp && typeof window.GerenciarPedidosApp.showProductionLine === 'function') {
+                        const lpModal = document.getElementById('production-line-modal');
+                        if (lpModal && !lpModal.classList.contains('hidden')) {
+                            window.GerenciarPedidosApp.showProductionLine();
+                        }
                     }
                 }).catch(() => {});
             }
