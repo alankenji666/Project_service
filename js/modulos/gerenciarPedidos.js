@@ -1,5 +1,5 @@
 import { API_URLS } from '../apiConfig.js';
-import { debounce } from '../utils.js';
+import { debounce, getProducaoPrazoInfo } from '../utils.js';
 
 export const GerenciarPedidosApp = (function () {
     let _allPedidos = [];
@@ -6548,27 +6548,19 @@ export const GerenciarPedidosApp = (function () {
                 <table class="min-w-full divide-y divide-gray-200 border border-gray-100 rounded-xl overflow-hidden">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="px-6 py-4 text-left text-xs font-black text-gray-400 uppercase tracking-wider">Produto</th>
-                            <th class="px-6 py-4 text-center text-xs font-black text-gray-400 uppercase tracking-wider">Data</th>
-                            <th class="px-6 py-4 text-center text-xs font-black text-gray-400 uppercase tracking-wider">Qtd / Sit. / Resp.</th>
+                            <th class="px-6 py-4 text-left text-xs font-black text-gray-500 uppercase tracking-wider">Produto</th>
+                            <th class="px-5 py-4 text-center text-xs font-black text-gray-500 uppercase tracking-wider min-w-[210px]">Datas / Prazo</th>
+                            <th class="px-6 py-4 text-center text-xs font-black text-gray-500 uppercase tracking-wider">Qtd / Sit. / Resp.</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100">
                         ${items.map(item => {
                             const pDate = _parseDate(item.data);
-                            const dateFormatted = (pDate && !isNaN(pDate)) 
-                                ? `${String(pDate.getDate()).padStart(2, '0')}/${String(pDate.getMonth() + 1).padStart(2, '0')}/${pDate.getFullYear()}`
-                                : item.data || '-';
-
                             const today = new Date();
                             today.setHours(0, 0, 0, 0);
-                            let diffDays = 0;
-                            if (pDate && !isNaN(pDate)) {
-                                const prodDate = new Date(pDate);
-                                prodDate.setHours(0, 0, 0, 0);
-                                diffDays = Math.floor((today - prodDate) / (1000 * 60 * 60 * 24));
-                                if (diffDays < 0) diffDays = 0;
-                            }
+                            const statusUpper = String(item.status || 'EM PRODUÇÃO').toUpperCase().trim();
+                            const prazoInfo = getProducaoPrazoInfo(pDate, statusUpper, 5, today);
+                            const dateFormatted = prazoInfo ? prazoInfo.solicitacaoFmt : (item.data || '-');
 
                             const domRef = item.domRef || item.numeroPedido;
                             const idxArg = (item.itemIndex !== '' && item.itemIndex !== undefined && item.itemIndex !== null) ? item.itemIndex : "''";
@@ -6616,18 +6608,23 @@ export const GerenciarPedidosApp = (function () {
                                         </div>
                                     </div>
                                 </td>
-                                <td class="px-6 py-4 text-center">
-                                    <div class="flex flex-col items-center gap-2">
+                                <td class="px-5 py-4 text-center align-middle">
+                                    <div class="flex flex-col items-center gap-2 min-w-[180px]">
                                         <div class="flex flex-col items-center">
-                                            <span class="text-[9px] font-black text-gray-400 uppercase leading-none mb-1">Solicitação</span>
-                                            <span class="text-sm font-bold text-gray-700">
-                                                ${dateFormatted}
-                                            </span>
+                                            <span class="text-[11px] font-bold text-gray-500 uppercase tracking-wide leading-tight">Solicitação</span>
+                                            <span class="text-[15px] font-extrabold text-gray-900 tabular-nums">${dateFormatted}</span>
+                                            ${prazoInfo ? `<span class="text-[11px] font-semibold text-gray-600 mt-0.5">${prazoInfo.diasCorridos} ${prazoInfo.diasCorridos === 1 ? 'dia corrido' : 'dias corridos'}</span>` : ''}
                                         </div>
-                                        <div class="flex flex-col items-center pt-1.5 border-t border-gray-100 w-full">
-                                            <span class="text-[9px] font-black text-gray-400 uppercase leading-none mb-1">Dias Corridos</span>
-                                            <span class="text-xs font-black text-orange-600">${diffDays} ${diffDays === 1 ? 'Dia' : 'Dias'}</span>
-                                        </div>
+                                        ${prazoInfo ? `
+                                        <div class="flex flex-col items-center w-full rounded-xl border px-3 py-2 ${prazoInfo.boxClass}">
+                                            <span class="text-[10px] font-extrabold uppercase tracking-wide leading-tight ${prazoInfo.labelClass}">Prazo (5 d. úteis)</span>
+                                            <span class="text-[15px] font-black tabular-nums mt-0.5 ${prazoInfo.prazoTextClass}">${prazoInfo.prazoFmt}</span>
+                                            <span class="mt-1.5 text-[11px] font-black px-2.5 py-1 rounded-md border whitespace-nowrap uppercase tracking-wide ${prazoInfo.badgeClass}">${prazoInfo.badgeText}</span>
+                                        </div>` : `
+                                        <div class="flex flex-col items-center w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+                                            <span class="text-[10px] font-extrabold text-gray-500 uppercase tracking-wide leading-tight">Prazo (5 d. úteis)</span>
+                                            <span class="text-sm font-bold text-gray-400 mt-0.5">-</span>
+                                        </div>`}
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 text-center">
@@ -6754,7 +6751,7 @@ export const GerenciarPedidosApp = (function () {
                         th, td { border-bottom: 1px solid #e2e8f0; padding: 10px 8px; }
                         img { max-width: 64px; max-height: 64px; object-fit: contain; border-radius: 10px; }
                         @media print {
-                            body { padding: 0; }
+                            body { padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                         }
                     </style>
                 </head>
@@ -6763,6 +6760,7 @@ export const GerenciarPedidosApp = (function () {
                         <div>
                             <h1 class="text-4xl font-black text-gray-800">LINHA DE PRODUÇÃO</h1>
                             <p class="text-gray-500 font-bold uppercase tracking-widest text-sm">MKS SERVICE - Relatório de Itens Pendentes</p>
+                            <p class="text-amber-700 font-black text-xs uppercase tracking-wider mt-1">Prazo de entrega considerado: 5 dias úteis</p>
                             ${selectedLabels ? `<p class="text-blue-700 font-bold text-xs uppercase tracking-wider mt-1">Responsável: ${selectedLabels}</p>` : ''}
                             ${countSummary ? `<p class="text-gray-700 font-bold text-xs uppercase tracking-wider mt-1">${countSummary}</p>` : ''}
                         </div>

@@ -142,3 +142,94 @@ export function positionTooltip(event, tooltipElement) {
     tooltipElement.style.visibility = 'visible';
     tooltipElement.style.opacity = '1';
 }
+
+function _countWeekdaysAfter(startDate, endDate) {
+    if (endDate <= startDate) return 0;
+    let count = 0;
+    const cur = new Date(startDate.getTime());
+    while (cur < endDate) {
+        cur.setDate(cur.getDate() + 1);
+        const dow = cur.getDay();
+        if (dow !== 0 && dow !== 6) count++;
+    }
+    return count;
+}
+
+/**
+ * Calcula o prazo em dias úteis (padrão 5 dias úteis) e o status de entrega para a Linha de Produção.
+ * @param {Date} pDate Data da solicitação.
+ * @param {string} statusUpper Situação atual do item em maiúsculas.
+ * @param {number} [prazoDiasUteis=5] Regra de prazo em dias úteis.
+ * @param {Date} [referenceDate=new Date()] Data de referência (hoje).
+ */
+export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazoDiasUteis = 5, referenceDate = new Date()) {
+    if (!pDate || isNaN(pDate)) return null;
+
+    const prodDate = new Date(pDate.getFullYear(), pDate.getMonth(), pDate.getDate());
+    const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+    const prazoDate = addBusinessDays(prodDate, prazoDiasUteis);
+
+    const fmtDate = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    let diasCorridos = Math.floor((today - prodDate) / (1000 * 60 * 60 * 24));
+    if (diasCorridos < 0) diasCorridos = 0;
+
+    const diasUteisDecorridos = _countWeekdaysAfter(prodDate, today);
+    const isConcluido = statusUpper === 'FINALIZADO' || statusUpper === 'AGUARDANDO RETIRADA';
+
+    let badgeText = '';
+    let badgeClass = 'bg-emerald-100 text-emerald-900 border-emerald-400';
+    let boxClass = 'bg-emerald-50/70 border-emerald-200';
+    let labelClass = 'text-emerald-800';
+    let prazoTextClass = 'text-emerald-950';
+    let isAtrasado = false;
+
+    if (isConcluido) {
+        badgeText = statusUpper === 'FINALIZADO' ? 'CONCLUÍDO' : 'AGUARD. RETIRADA';
+        badgeClass = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+        boxClass = 'bg-emerald-50/60 border-emerald-200';
+        labelClass = 'text-emerald-800';
+        prazoTextClass = 'text-emerald-950';
+    } else if (today > prazoDate) {
+        const diasAtraso = Math.max(1, _countWeekdaysAfter(prazoDate, today));
+        badgeText = `ATRASADO (${diasAtraso} ${diasAtraso === 1 ? 'd. útil' : 'd. úteis'})`;
+        badgeClass = 'bg-red-600 text-white border-red-700';
+        boxClass = 'bg-red-50 border-red-300';
+        labelClass = 'text-red-800';
+        prazoTextClass = 'text-red-950';
+        isAtrasado = true;
+    } else if (today.getTime() === prazoDate.getTime()) {
+        badgeText = `VENCE HOJE (${prazoDiasUteis}º d. útil)`;
+        badgeClass = 'bg-amber-500 text-white border-amber-600';
+        boxClass = 'bg-amber-50 border-amber-300';
+        labelClass = 'text-amber-900';
+        prazoTextClass = 'text-amber-950';
+    } else {
+        const diasRestantes = _countWeekdaysAfter(today, prazoDate);
+        if (diasRestantes === 1) {
+            badgeText = 'FALTA 1 DIA ÚTIL';
+            badgeClass = 'bg-amber-200 text-amber-950 border-amber-400';
+            boxClass = 'bg-amber-50/80 border-amber-300';
+            labelClass = 'text-amber-900';
+            prazoTextClass = 'text-amber-950';
+        } else {
+            badgeText = `NO PRAZO (${diasUteisDecorridos}/${prazoDiasUteis} d.ú.)`;
+            badgeClass = 'bg-emerald-100 text-emerald-900 border-emerald-400';
+            boxClass = 'bg-emerald-50/70 border-emerald-200';
+            labelClass = 'text-emerald-800';
+            prazoTextClass = 'text-emerald-950';
+        }
+    }
+
+    return {
+        solicitacaoFmt: fmtDate(prodDate),
+        prazoFmt: fmtDate(prazoDate),
+        diasCorridos,
+        diasUteisDecorridos,
+        badgeText,
+        badgeClass,
+        boxClass,
+        labelClass,
+        prazoTextClass,
+        isAtrasado
+    };
+}
