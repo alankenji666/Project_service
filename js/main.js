@@ -1,5 +1,5 @@
         // Importa as funções utilitárias do novo módulo
-        import { debounce, addBusinessDays, getBusinessDaysDifference, formatCnpjCpf, createDetailItem, createStatusPill, positionTooltip } from './utils.js?v=110';
+        import { debounce, addBusinessDays, getBusinessDaysDifference, formatCnpjCpf, createDetailItem, createStatusPill, positionTooltip } from './utils.js?v=202612031605';
         import { sendNFeByEmail } from './utils/sendNfeEmail.js?v=110';
         window.sendNFeByEmail = sendNFeByEmail;
 
@@ -16,7 +16,7 @@
         import { SaidaItens } from './modulos/saidaItens.js?v=110';
         import { LojaIntegradaApp } from './modulos/lojaIntegrada.js?v=110';
         window.LojaIntegradaApp = LojaIntegradaApp;
-        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=115';
+        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=202612031605';
         window.GerenciarPedidosApp = GerenciarPedidosApp;
         import { GerenciarGarantiaApp } from './modulos/gerenciarGarantia.js?v=133';
         window.GerenciarGarantiaApp = GerenciarGarantiaApp;

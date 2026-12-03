@@ -1,5 +1,5 @@
 import { API_URLS } from '../apiConfig.js';
-import { debounce, getProducaoPrazoInfo } from '../utils.js';
+import { debounce, getProducaoPrazoInfo } from '../utils.js?v=202612031605';
 
 export const GerenciarPedidosApp = (function () {
     let _allPedidos = [];
@@ -6593,7 +6593,7 @@ export const GerenciarPedidosApp = (function () {
                                     </div>
                                     <div class="flex items-center gap-4">
                                         <div class="flex flex-col items-center gap-1 flex-shrink-0">
-                                            <div class="w-16 h-16 bg-white rounded-xl border border-gray-100 shadow-sm flex items-center justify-center overflow-hidden">
+                                            <div class="lp-img-box w-16 h-16 bg-white rounded-xl border border-gray-100 shadow-sm flex items-center justify-center overflow-hidden">
                                                 <img id="lp-img-${item.codigo}-${domRef}" src="https://placehold.co/60x60/f8fafc/cbd5e1?text=..." 
                                                      class="max-w-full max-h-full object-contain"
                                                      onerror="this.onerror=null; this.src='https://placehold.co/60x60/f8fafc/cbd5e1?text=?'">
@@ -6609,19 +6609,19 @@ export const GerenciarPedidosApp = (function () {
                                     </div>
                                 </td>
                                 <td class="px-5 py-4 text-center align-middle">
-                                    <div class="flex flex-col items-center gap-2 min-w-[180px]">
+                                    <div class="lp-date-wrap flex flex-col items-center gap-2 min-w-[180px]">
                                         <div class="flex flex-col items-center">
                                             <span class="text-[11px] font-bold text-gray-500 uppercase tracking-wide leading-tight">Solicitação</span>
                                             <span class="text-[15px] font-extrabold text-gray-900 tabular-nums">${dateFormatted}</span>
                                             ${prazoInfo ? `<span class="text-[11px] font-semibold text-gray-600 mt-0.5">${prazoInfo.diasCorridos} ${prazoInfo.diasCorridos === 1 ? 'dia corrido' : 'dias corridos'}</span>` : ''}
                                         </div>
                                         ${prazoInfo ? `
-                                        <div class="flex flex-col items-center w-full rounded-xl border px-3 py-2 ${prazoInfo.boxClass}">
+                                        <div class="lp-prazo-box flex flex-col items-center w-full rounded-xl border px-3 py-2 ${prazoInfo.boxClass}">
                                             <span class="text-[10px] font-extrabold uppercase tracking-wide leading-tight ${prazoInfo.labelClass}">Prazo (5 d. úteis)</span>
                                             <span class="text-[15px] font-black tabular-nums mt-0.5 ${prazoInfo.prazoTextClass}">${prazoInfo.prazoFmt}</span>
-                                            <span class="mt-1.5 text-[11px] font-black px-2.5 py-1 rounded-md border whitespace-nowrap uppercase tracking-wide ${prazoInfo.badgeClass}">${prazoInfo.badgeText}</span>
+                                            <span class="lp-prazo-badge mt-1.5 text-[11px] font-black px-2.5 py-1 rounded-md border whitespace-nowrap uppercase tracking-wide ${prazoInfo.badgeClass}">${prazoInfo.badgeText}</span>
                                         </div>` : `
-                                        <div class="flex flex-col items-center w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+                                        <div class="lp-prazo-box flex flex-col items-center w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
                                             <span class="text-[10px] font-extrabold text-gray-500 uppercase tracking-wide leading-tight">Prazo (5 d. úteis)</span>
                                             <span class="text-sm font-bold text-gray-400 mt-0.5">-</span>
                                         </div>`}
@@ -6707,7 +6707,24 @@ export const GerenciarPedidosApp = (function () {
             el.style.overflow = 'visible';
         });
 
+        tempDiv.querySelectorAll('[class*="min-w-["]').forEach(el => {
+            Array.from(el.classList).forEach(cls => {
+                if (cls.startsWith('min-w-[')) el.classList.remove(cls);
+            });
+            el.style.minWidth = '0';
+        });
+
         const table = tempDiv.querySelector('table');
+        if (table) {
+            table.style.width = '100%';
+            table.style.tableLayout = 'fixed';
+            const oldColgroup = table.querySelector('colgroup');
+            if (oldColgroup) oldColgroup.remove();
+            const colgroup = document.createElement('colgroup');
+            colgroup.innerHTML = '<col style="width: 58%;"><col style="width: 24%;"><col style="width: 18%;">';
+            table.insertBefore(colgroup, table.firstChild);
+        }
+
         const oldTbody = table ? table.querySelector('tbody') : null;
         if (table && oldTbody) {
             const rows = Array.from(oldTbody.querySelectorAll(':scope > tr'));
@@ -6740,33 +6757,50 @@ export const GerenciarPedidosApp = (function () {
                     <script src="https://cdn.tailwindcss.com"></script>
                     <style>
                         @page { margin: 10mm; }
-                        body { padding: 16px; font-family: sans-serif; }
+                        body { padding: 12px; font-family: sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                         .no-print { display: none !important; }
                         .production-line-print-container,
                         .production-line-print-container > div { overflow: visible !important; }
-                        table { width: 100%; border-collapse: collapse; overflow: visible !important; }
+                        table { width: 100%; table-layout: fixed; border-collapse: collapse; overflow: visible !important; }
                         thead { display: table-header-group; }
                         tbody.print-row-group { break-inside: avoid !important; page-break-inside: avoid !important; }
                         tr, td { break-inside: avoid !important; page-break-inside: avoid !important; }
-                        th, td { border-bottom: 1px solid #e2e8f0; padding: 10px 8px; }
-                        img { max-width: 64px; max-height: 64px; object-fit: contain; border-radius: 10px; }
+                        th, td { border-bottom: 1px solid #cbd5e1; padding: 8px 6px !important; vertical-align: middle !important; }
+                        .production-line-print-container .lp-date-wrap { min-width: 0 !important; gap: 4px !important; }
+                        .production-line-print-container .lp-prazo-box {
+                            background: transparent !important;
+                            border: none !important;
+                            border-top: 1px solid #e2e8f0 !important;
+                            border-radius: 0 !important;
+                            padding: 4px 0 0 0 !important;
+                        }
+                        .production-line-print-container .lp-prazo-badge {
+                            background: #ffffff !important;
+                            color: #111827 !important;
+                            border: 1.5px solid #374151 !important;
+                            font-size: 9.5px !important;
+                            padding: 2px 6px !important;
+                            margin-top: 3px !important;
+                        }
+                        .production-line-print-container .lp-img-box { width: 48px !important; height: 48px !important; }
+                        img { max-width: 48px; max-height: 48px; object-fit: contain; border-radius: 8px; }
                         @media print {
                             body { padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                         }
                     </style>
                 </head>
-                <body class="p-6">
-                    <div class="mb-6 flex justify-between items-end border-b-2 border-blue-600 pb-4">
-                        <div>
-                            <h1 class="text-4xl font-black text-gray-800">LINHA DE PRODUÇÃO</h1>
-                            <p class="text-gray-500 font-bold uppercase tracking-widest text-sm">MKS SERVICE - Relatório de Itens Pendentes</p>
+                <body class="p-4">
+                    <div class="mb-4 flex justify-between items-end gap-4 border-b-2 border-blue-600 pb-3">
+                        <div class="flex-1 min-w-0">
+                            <h1 class="text-3xl font-black text-gray-800">LINHA DE PRODUÇÃO</h1>
+                            <p class="text-gray-500 font-bold uppercase tracking-wider text-xs mt-0.5">MKS SERVICE - Relatório de Itens Pendentes</p>
                             <p class="text-amber-700 font-black text-xs uppercase tracking-wider mt-1">Prazo de entrega considerado: 5 dias úteis</p>
                             ${selectedLabels ? `<p class="text-blue-700 font-bold text-xs uppercase tracking-wider mt-1">Responsável: ${selectedLabels}</p>` : ''}
                             ${countSummary ? `<p class="text-gray-700 font-bold text-xs uppercase tracking-wider mt-1">${countSummary}</p>` : ''}
                         </div>
-                        <div class="text-right">
-                            <p class="text-sm font-bold text-gray-400 uppercase">Gerado em</p>
-                            <p class="text-lg font-black text-gray-800">${new Date().toLocaleString('pt-BR')}</p>
+                        <div class="text-right shrink-0" style="white-space: nowrap;">
+                            <p class="text-xs font-bold text-gray-400 uppercase">Gerado em</p>
+                            <p class="text-base font-black text-gray-800" style="white-space: nowrap;">${new Date().toLocaleString('pt-BR')}</p>
                         </div>
                     </div>
                     <div class="production-line-print-container">
