@@ -224,10 +224,18 @@
                     </button>
                     <!-- Conteúdo do Dropdown -->
                     <div id="settings-dropdown"
-                        class="hidden absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-50 border border-gray-200">
+                        class="hidden absolute right-0 mt-2 w-56 bg-white rounded-md shadow-lg z-50 border border-gray-200">
                         <a href="#" id="user-data-link"
                             class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Dados de usuário</a>
                         <button id="adjust-stock-menu-btn" class="w-full text-left block px-4 py-2 text-sm text-blue-600 hover:bg-blue-50 font-semibold">Ajustar estoque</button>
+                        <a href="linhaProducao.html" target="_blank" rel="noopener noreferrer" id="external-production-line-link"
+                            onclick="const d = document.getElementById('settings-dropdown'); if(d) d.classList.add('hidden');"
+                            class="flex items-center justify-between px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-50 font-semibold">
+                            <span>Linha de Produção (Externa)</span>
+                            <svg class="w-3.5 h-3.5 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                            </svg>
+                        </a>
                         <div class="border-t border-gray-100"></div>
                         <button id="logout-button"
                             class="w-full text-left block px-4 py-2 text-sm text-red-600 hover:bg-gray-100">Sair</button>

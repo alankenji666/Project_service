@@ -5782,10 +5782,10 @@ export const GerenciarPedidosApp = (function () {
         `;
 
         let html = buildCheckboxRow('TODOS', 'Todos', isAllSelected, true);
-        html += buildCheckboxRow('SEM_RESP', 'Sem Responsável', _selectedResponsaveisLp.has('SEM_RESP'));
         responsaveis.forEach(resp => {
             html += buildCheckboxRow(resp, resp, _selectedResponsaveisLp.has(resp));
         });
+        html += buildCheckboxRow('SEM_RESP', 'Sem Responsável', _selectedResponsaveisLp.has('SEM_RESP'));
 
         optionsEl.innerHTML = html;
         optionsEl.scrollTop = prevScroll;
@@ -6492,10 +6492,25 @@ export const GerenciarPedidosApp = (function () {
             });
         }
 
-        // Atualizar contador de itens no badge
+        // Atualizar contador de pedidos e itens no badge
         if (_state.linhaProducaoCountBadge) {
             const count = itemsArray.length;
-            _state.linhaProducaoCountBadge.textContent = count === 1 ? '1 item' : `${count} itens`;
+            const pedidosUnicos = new Set();
+            itemsArray.forEach((it, idx) => {
+                const ped = String(it.numeroPedido || '').trim();
+                const orc = String(it.orcamento || '').trim();
+                if (it.isGarantia) {
+                    pedidosUnicos.add(ped ? `GAR_${ped}` : (orc ? `GAR_ORC_${orc}` : `GAR_IDX_${idx}`));
+                } else if (ped && ped !== 'N/A') {
+                    pedidosUnicos.add(`PED_${ped}`);
+                } else if (orc && orc !== '0') {
+                    pedidosUnicos.add(`ORC_${orc}`);
+                } else {
+                    pedidosUnicos.add(`ITEM_${idx}`);
+                }
+            });
+            const pCount = pedidosUnicos.size;
+            _state.linhaProducaoCountBadge.textContent = `${pCount === 1 ? '1 pedido' : `${pCount} pedidos`} • ${count === 1 ? '1 item' : `${count} itens`}`;
         }
 
         // Ordenar por data (Mais antigos primeiro)
@@ -6685,14 +6700,41 @@ export const GerenciarPedidosApp = (function () {
         }
     }
 
+    function _preparePrintTableHtml(sourceHtml) {
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = sourceHtml;
+        tempDiv.querySelectorAll('.no-print').forEach(el => el.remove());
+
+        tempDiv.querySelectorAll('.overflow-x-auto, .overflow-hidden').forEach(el => {
+            el.classList.remove('overflow-x-auto', 'overflow-hidden');
+            el.style.overflow = 'visible';
+        });
+
+        const table = tempDiv.querySelector('table');
+        const oldTbody = table ? table.querySelector('tbody') : null;
+        if (table && oldTbody) {
+            const rows = Array.from(oldTbody.querySelectorAll(':scope > tr'));
+            oldTbody.remove();
+            rows.forEach(tr => {
+                const tb = document.createElement('tbody');
+                tb.className = 'print-row-group bg-white';
+                tb.appendChild(tr);
+                table.appendChild(tb);
+            });
+        }
+        return tempDiv.innerHTML;
+    }
+
     function _printProductionLine() {
         if (!_state.linhaProducaoContent) return;
         
-        const content = _state.linhaProducaoContent.innerHTML;
+        const content = _preparePrintTableHtml(_state.linhaProducaoContent.innerHTML);
         const selectedLabels = _selectedResponsaveisLp.size > 0
             ? Array.from(_selectedResponsaveisLp).map(v => v === 'SEM_RESP' ? 'Sem Responsável' : v).join(', ')
             : '';
+        const countSummary = _state.linhaProducaoCountBadge ? _state.linhaProducaoCountBadge.textContent.trim() : '';
         const printWindow = window.open('', '_blank');
+        if (!printWindow) return;
         
         printWindow.document.write(`
             <html>
@@ -6700,21 +6742,29 @@ export const GerenciarPedidosApp = (function () {
                     <title>Linha de Produção - MKS Service</title>
                     <script src="https://cdn.tailwindcss.com"></script>
                     <style>
+                        @page { margin: 10mm; }
+                        body { padding: 16px; font-family: sans-serif; }
+                        .no-print { display: none !important; }
+                        .production-line-print-container,
+                        .production-line-print-container > div { overflow: visible !important; }
+                        table { width: 100%; border-collapse: collapse; overflow: visible !important; }
+                        thead { display: table-header-group; }
+                        tbody.print-row-group { break-inside: avoid !important; page-break-inside: avoid !important; }
+                        tr, td { break-inside: avoid !important; page-break-inside: avoid !important; }
+                        th, td { border-bottom: 1px solid #e2e8f0; padding: 10px 8px; }
+                        img { max-width: 64px; max-height: 64px; object-fit: contain; border-radius: 10px; }
                         @media print {
-                            body { padding: 20px; font-family: sans-serif; }
-                            table { width: 100%; border-collapse: collapse; }
-                            th, td { border-bottom: 1px solid #e2e8f0; padding: 12px 8px; text-align: left; }
-                            .no-print { display: none; }
-                            img { max-width: 70px; max-height: 70px; object-fit: contain; border-radius: 12px; }
+                            body { padding: 0; }
                         }
                     </style>
                 </head>
-                <body class="p-8">
-                    <div class="mb-8 flex justify-between items-end border-b-2 border-blue-600 pb-4">
+                <body class="p-6">
+                    <div class="mb-6 flex justify-between items-end border-b-2 border-blue-600 pb-4">
                         <div>
                             <h1 class="text-4xl font-black text-gray-800">LINHA DE PRODUÇÃO</h1>
                             <p class="text-gray-500 font-bold uppercase tracking-widest text-sm">MKS SERVICE - Relatório de Itens Pendentes</p>
                             ${selectedLabels ? `<p class="text-blue-700 font-bold text-xs uppercase tracking-wider mt-1">Responsável: ${selectedLabels}</p>` : ''}
+                            ${countSummary ? `<p class="text-gray-700 font-bold text-xs uppercase tracking-wider mt-1">${countSummary}</p>` : ''}
                         </div>
                         <div class="text-right">
                             <p class="text-sm font-bold text-gray-400 uppercase">Gerado em</p>
@@ -6724,7 +6774,7 @@ export const GerenciarPedidosApp = (function () {
                     <div class="production-line-print-container">
                         ${content}
                     </div>
-                    <div class="mt-12 pt-8 border-t border-gray-100 text-center text-gray-400 text-[10px] uppercase font-bold tracking-widest">
+                    <div class="mt-10 pt-6 border-t border-gray-100 text-center text-gray-400 text-[10px] uppercase font-bold tracking-widest">
                         Sistema de Gestão MKS Service - Documento Interno
                     </div>
                 </body>

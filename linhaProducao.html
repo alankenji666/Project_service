@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linha de Produção - MKS Service</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "firebase/app": "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js",
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js"
+      }
+    }
+    </script>
+    <style>
+        body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        @media print {
+            .no-print { display: none !important; }
+            body { background: #ffffff !important; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col">
+    <!-- CABEÇALHO E FILTROS -->
+    <header class="bg-white border-b border-gray-200 shadow-sm sticky top-0 z-30 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div>
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <h1 class="text-2xl font-black text-gray-800 tracking-tight">Linha de Produção</h1>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 uppercase">
+                            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            Somente Visualização
+                        </span>
+                        <span id="lp-sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span id="lp-sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <span id="lp-sync-text">Sincronizado</span>
+                        </span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-gray-500 mt-0.5">
+                        Acompanhamento de itens em produção
+                        <span id="lp-last-updated" class="ml-2 text-gray-400 font-medium"></span>
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-3 flex-wrap justify-start lg:justify-end">
+                    <div class="flex items-center gap-2 relative" id="filter-responsavel-lp-container">
+                        <span class="text-sm font-bold text-gray-600">Responsável:</span>
+                        <button type="button" id="filter-responsavel-lp-btn" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors flex items-center justify-between gap-2 min-w-[155px] max-w-[230px]">
+                            <span id="filter-responsavel-lp-label" class="truncate font-medium">Todos</span>
+                            <svg class="w-4 h-4 text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </button>
+                        <div id="filter-responsavel-lp-menu" class="hidden absolute left-0 lg:left-auto lg:right-0 top-full mt-1.5 w-60 bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden">
+                            <div id="filter-responsavel-lp-options" class="max-h-72 overflow-y-auto py-1 divide-y divide-gray-50">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label for="filter-status-lp" class="text-sm font-bold text-gray-600">Situação:</label>
+                        <select id="filter-status-lp" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
+                            <option value="TODOS">Todos</option>
+                            <option value="EM PRODUÇÃO" selected>Em Produção</option>
+                            <option value="AGUARDANDO RETIRADA">Aguardando Retirada</option>
+                            <option value="FINALIZADO">Finalizado</option>
+                        </select>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label for="filter-tipo-lp" class="text-sm font-bold text-gray-600">Tipo:</label>
+                        <select id="filter-tipo-lp" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
+                            <option value="TODOS">Todos</option>
+                            <option value="VENDAS">Vendas</option>
+                            <option value="GARANTIA">Garantia</option>
+                        </select>
+                    </div>
+
+                    <button type="button" id="lp-refresh-btn" class="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-bold text-sm transition-all shadow-sm" title="Atualizar lista agora">
+                        <svg id="lp-refresh-icon" class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        Atualizar
+                    </button>
+
+                    <button type="button" id="print-production-line-btn" class="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold text-sm transition-all shadow-md">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                        Imprimir
+                    </button>
+                </div>
+            </div>
+
+            <!-- BARRA DE PESQUISA -->
+            <div class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-4">
+                <div class="relative flex-1 max-w-md">
+                    <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    </div>
+                    <input type="text" id="filter-search-lp" class="block w-full pl-9 pr-9 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm shadow-sm transition-all bg-white" placeholder="Buscar por orçamento, cliente, pedido, responsável ou produto...">
+                    <button id="filter-search-lp-clear" type="button" class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 focus:outline-none" title="Limpar busca">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap justify-end">
+                    <div id="lp-pedidos-count-badge" class="text-xs font-bold text-blue-700 bg-blue-50 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-blue-200 shadow-xs">
+                        Total de Pedidos: <span class="font-black text-blue-900">0</span>
+                    </div>
+                    <div id="lp-items-count-badge" class="text-xs font-bold text-gray-700 bg-gray-100 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-gray-200 shadow-xs">
+                        Total de Itens: <span class="font-black text-gray-900">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        <div id="production-line-view-content" class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+            <div class="flex flex-col items-center justify-center py-24 text-gray-400">
+                <svg class="animate-spin h-9 w-9 text-blue-500 mb-3" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <p class="text-sm font-semibold text-gray-500">Carregando itens da Linha de Produção...</p>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="./js/linhaProducaoView.js"></script>
+</body>
+</html>
