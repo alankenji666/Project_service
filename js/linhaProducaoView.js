@@ -1,5 +1,5 @@
 import { API_URLS } from './apiConfig.js';
-import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
+import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOrcamento } from './utils.js?v=202612101625';
 
 (function () {
     const STORAGE_KEY_LP_PUBLIC_FILTERS = 'mks_linha_producao_public_filters';
@@ -7,6 +7,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
     let _allPedidos = [];
     let _preProducaoItems = [];
     let _garantiaProducaoItems = [];
+    let _garantiaItensDetalhe = [];
     let _satgData = [];
     let _usuariosMap = {};
     let _productsMap = {};
@@ -155,6 +156,8 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                     dataProducao: (extra && extra.data) ? extra.data : '',
                     responsavel: (extra && extra.responsavel) ? extra.responsavel : '',
                     vendedorProducao: (extra && extra.vendedor) ? extra.vendedor : '',
+                    orcamentoProducao: (extra && extra.orcamento) ? extra.orcamento : '',
+                    origemProducao: (extra && extra.origem) ? extra.origem : '',
                     index
                 });
             }
@@ -333,7 +336,9 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                 }
                 const itemVendFull = item.vendedorProducao ? _getVendedorName(item.vendedorProducao) : '';
                 const itemVendedor = (itemVendFull && itemVendFull !== '-') ? itemVendFull.split(' ')[0] : orderVendedor;
-                const key = `${codigo}_${numeroPedido}_${item.descricaoPersonalizada || ''}`;
+                const itemOrc = String(item.orcamentoProducao || orcamento || '').trim();
+                const itemIsEstoque = isEstoqueOrcamento(itemOrc, item.origemProducao);
+                const key = `${codigo}_${numeroPedido}_${item.descricaoPersonalizada || ''}_${itemOrc}`;
 
                 if (!aggregatedItems[key]) {
                     const prod = _productsMap[codigo];
@@ -345,13 +350,14 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                         data: item.dataProducao || dataPedido,
                         vendedor: itemVendedor,
                         empresa,
-                        orcamento,
+                        orcamento: itemOrc,
                         numeroPedido,
                         status: item.status || 'EM PRODUÇÃO',
                         responsavel: item.responsavel || '',
                         isPreProducao: false,
                         isGarantia: false,
-                        tipo: 'VENDAS'
+                        isEstoque: itemIsEstoque,
+                        tipo: itemIsEstoque ? 'ESTOQUE' : 'VENDAS'
                     };
                 } else if (item.vendedorProducao && itemVendedor) {
                     aggregatedItems[key].vendedor = itemVendedor;
@@ -374,6 +380,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
             const preVendFull = _getVendedorName(pre.vendedor || '');
             const preVendedor = (preVendFull && preVendFull !== '-') ? preVendFull.split(' ')[0] : '';
             const prod = _productsMap[preSku];
+            const preIsEstoque = isEstoqueOrcamento(preOrc, pre.origem);
 
             const key = `PRE_${preSku}_${preOrc}`;
             if (!aggregatedItems[key]) {
@@ -391,7 +398,8 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                     responsavel: pre.responsavel || '',
                     isPreProducao: true,
                     isGarantia: false,
-                    tipo: 'VENDAS'
+                    isEstoque: preIsEstoque,
+                    tipo: preIsEstoque ? 'ESTOQUE' : 'VENDAS'
                 };
             }
         });
@@ -409,13 +417,27 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                 respSat = _getSatgResponsavel(garPid, gar.orcamento);
             }
 
-            const garDesc = gar.descricaocomplementar || gar.descricaoPersonalizada || gar.descricao || '';
+            const cleanGarPed = garPid.replace(/^GAR-/, '');
+            const detalheGar = _garantiaItensDetalhe.find(d => {
+                const dPed = String(d.idPedido || '').trim().replace(/^GAR-/, '');
+                const dProd = String(d.idProduto || '').trim();
+                return cleanGarPed && dPed === cleanGarPed && dProd === garSku;
+            });
+
             const prod = _productsMap[garSku];
+            const rawGarDesc = gar.descricaocomplementar || gar.descricaoPersonalizada || gar.descricao || '';
+            const customGarDesc = (detalheGar && detalheGar.descricao) ? String(detalheGar.descricao).trim() : '';
+            const garDesc = (customGarDesc && (!rawGarDesc || (prod && prod.descricao && rawGarDesc.trim() === String(prod.descricao).trim())))
+                ? customGarDesc
+                : (rawGarDesc || customGarDesc);
+            const garObs = String(gar.observacoes || gar.observacao || (detalheGar && detalheGar.observacoes) || '').trim();
+
             const key = `GAR_${garPid}_${garIdx}_${garSku}`;
             if (!aggregatedItems[key]) {
                 aggregatedItems[key] = {
                     codigo: garSku,
                     descricao: garDesc || (prod && prod.descricao) || garSku,
+                    observacao: garObs,
                     imgUrl: (prod && prod.url_imagens_externas && prod.url_imagens_externas[0]) || '',
                     quantidadeTotal: parseFloat(gar.quantidade) || 1,
                     data: gar.data || '',
@@ -468,6 +490,8 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
             itemsArray = itemsArray.filter(item => item.tipo === 'VENDAS');
         } else if (tipoFilter === 'GARANTIA') {
             itemsArray = itemsArray.filter(item => item.tipo === 'GARANTIA');
+        } else if (tipoFilter === 'ESTOQUE') {
+            itemsArray = itemsArray.filter(item => item.tipo === 'ESTOQUE');
         }
 
         const rawSearch = _dom.searchInput ? _dom.searchInput.value.trim() : '';
@@ -484,6 +508,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                 const pedido = String(i.numeroPedido || '').toLowerCase();
                 const cod = String(i.codigo || '').toLowerCase();
                 const desc = String(i.descricao || '').toLowerCase();
+                const obs = String(i.observacao || '').toLowerCase();
                 const vend = String(i.vendedor || '').toLowerCase();
                 const resp = String(i.responsavel || '').toLowerCase();
                 return orc.includes(searchTerm) ||
@@ -491,6 +516,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                     pedido.includes(searchTerm) ||
                     cod.includes(searchTerm) ||
                     desc.includes(searchTerm) ||
+                    obs.includes(searchTerm) ||
                     vend.includes(searchTerm) ||
                     resp.includes(searchTerm);
             });
@@ -513,6 +539,14 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
 
         const totalPedidos = pedidosUnicos.size;
         const totalItens = itemsArray.length;
+
+        itemsArray.forEach(item => {
+            const prod = _productsMap[String(item.codigo || '').trim()];
+            const unitW = getProductUnitWeight(prod);
+            const qty = parseFloat(item.quantidadeTotal) || 0;
+            item.pesoUnitario = unitW;
+            item.pesoTotal = unitW > 0 ? unitW * qty : 0;
+        });
 
         if (_dom.pedidosBadge) {
             _dom.pedidosBadge.innerHTML = `Total de Pedidos: <span class="font-black text-blue-900">${totalPedidos}</span>`;
@@ -567,21 +601,28 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                             const pedSafe = _escapeHtml(item.numeroPedido);
                             const codSafe = _escapeHtml(item.codigo);
                             const descSafe = _escapeHtml(item.descricao || item.codigo);
+                            const obsSafe = item.observacao ? _escapeHtml(item.observacao) : '';
                             const respSafe = _escapeHtml(item.responsavel);
 
                             const subtitleHtml = item.isGarantia
                                 ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200 text-[10px] font-black uppercase mr-1.5">Garantia</span>${vendSafe ? `<span class="text-blue-600 font-bold">${vendSafe}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-600 font-semibold">${empSafe || 'Cliente Garantia'}</span>`
-                                : item.isPreProducao
-                                    ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span>${vendSafe ? `<span class="text-blue-600 font-bold">${vendSafe}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-400 font-semibold">Aguardando pedido</span>`
-                                    : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span><span class="text-blue-600 font-bold">${vendSafe || '-'}</span> <span class="mx-1 text-gray-400">-</span> <span class="text-gray-500">${empSafe}</span>`;
+                                : item.isEstoque
+                                    ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black uppercase mr-1.5">Estoque</span>${vendSafe ? `<span class="text-blue-600 font-bold">${vendSafe}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-500 font-semibold">${empSafe || 'Produção para Estoque'}</span>`
+                                    : item.isPreProducao
+                                        ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span>${vendSafe ? `<span class="text-blue-600 font-bold">${vendSafe}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-400 font-semibold">Aguardando pedido</span>`
+                                        : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span><span class="text-blue-600 font-bold">${vendSafe || '-'}</span> <span class="mx-1 text-gray-400">-</span> <span class="text-gray-500">${empSafe}</span>`;
 
                             const topTagHtml = item.isGarantia
                                 ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-black uppercase tracking-wide">${orcSafe ? (String(item.orcamento).startsWith('SAT-G') ? orcSafe : `SAT-G: ${orcSafe}`) : (pedSafe || 'Garantia')}</span>${pedSafe && orcSafe ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-black uppercase tracking-wide">Pedido #${pedSafe}</span>` : ''}`
                                 : (orcSafe && item.orcamento !== '0'
-                                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100 text-[10px] font-black uppercase tracking-wide">Orç.: ${orcSafe}</span>`
+                                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded ${item.isEstoque ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-blue-50 text-blue-600 border-blue-100'} border text-[10px] font-black uppercase tracking-wide">Orç.: ${orcSafe}</span>`
                                     : (pedSafe && item.numeroPedido !== 'N/A'
                                         ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-black uppercase tracking-wide">Pedido #${pedSafe}</span>`
                                         : ''));
+
+                            const pesoTagHtml = item.pesoTotal > 0
+                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-black uppercase tracking-wide">Peso Total: ${_escapeHtml(formatWeightKg(item.pesoTotal))}</span>`
+                                : '';
 
                             const badgeClass = statusUpper === 'FINALIZADO'
                                 ? 'bg-green-100 text-green-700 border-green-200'
@@ -594,7 +635,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                             return `
                             <tr class="hover:bg-blue-50/30 transition-colors">
                                 <td class="px-6 py-4">
-                                    ${topTagHtml ? `<div class="flex items-center gap-2 mb-2">${topTagHtml}</div>` : ''}
+                                    ${(topTagHtml || pesoTagHtml) ? `<div class="flex items-center gap-2 flex-wrap mb-2">${topTagHtml}${pesoTagHtml}</div>` : ''}
                                     <div class="flex items-center gap-4">
                                         <div class="flex flex-col items-center gap-1 flex-shrink-0">
                                             <div class="lp-img-box w-16 h-16 bg-white rounded-xl border border-gray-100 shadow-sm flex items-center justify-center overflow-hidden">
@@ -604,11 +645,16 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                                             </div>
                                             <span class="text-[9px] font-black text-gray-400 uppercase tracking-tighter">SKU-${codSafe}</span>
                                         </div>
-                                        <div>
+                                        <div class="min-w-0">
                                             <p class="font-black text-gray-800 text-base">${descSafe}</p>
                                             <p class="text-xs font-bold text-blue-500 uppercase tracking-widest mt-0.5">
                                                 ${subtitleHtml}
                                             </p>
+                                            ${obsSafe ? `
+                                            <div class="lp-obs-box mt-1.5 inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 max-w-full">
+                                                <span class="font-black text-amber-800 uppercase shrink-0">Obs.:</span>
+                                                <span class="font-semibold whitespace-pre-line break-words">${obsSafe}</span>
+                                            </div>` : ''}
                                         </div>
                                     </div>
                                 </td>
@@ -690,7 +736,7 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
 
         try {
             const ts = Date.now();
-            const [pedRes, prodRes, satgRes, respRes] = await Promise.all([
+            const [pedRes, prodRes, satgRes, respRes, garDetRes] = await Promise.all([
                 fetch(`${API_URLS.ORDERS_BLING}?t=${ts}`, { mode: 'cors' }),
                 Object.keys(_productsMap).length === 0
                     ? fetch(`${API_URLS.PRODUCTS}?t=${ts}`, { mode: 'cors' }).catch(() => ({ ok: false }))
@@ -698,6 +744,9 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
                 fetch(API_URLS.GARANTIA_SATG).catch(() => ({ ok: false })),
                 Object.keys(_usuariosMap).length === 0
                     ? fetch(API_URLS.GARANTIA_RESPONSAVEIS).catch(() => ({ ok: false }))
+                    : Promise.resolve(null),
+                API_URLS.GARANTIA_ITENS_DETALHE
+                    ? fetch(`${API_URLS.GARANTIA_ITENS_DETALHE}?t=${ts}`, { mode: 'cors' }).catch(() => ({ ok: false }))
                     : Promise.resolve(null)
             ]);
 
@@ -725,6 +774,11 @@ import { getProducaoPrazoInfo } from './utils.js?v=202612031605';
             if (satgRes && satgRes.ok) {
                 const satData = await satgRes.json();
                 _satgData = Array.isArray(satData) ? satData : [];
+            }
+
+            if (garDetRes && garDetRes.ok) {
+                const detJson = await garDetRes.json();
+                _garantiaItensDetalhe = Array.isArray(detJson.data) ? detJson.data : (Array.isArray(detJson) ? detJson : []);
             }
 
             if (respRes && respRes.ok) {

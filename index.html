@@ -1499,6 +1499,11 @@
                                             <svg class="w-4 h-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path></svg>
                                             Imprimir Marcador (Pequeno)
                                         </button>
+                                        <div class="border-t border-gray-100 my-1"></div>
+                                        <button id="modal-satg-solicitar-coleta-btn" class="w-full text-left flex items-center gap-2 px-4 py-3 text-sm text-indigo-700 font-semibold hover:bg-indigo-50 hover:text-indigo-900 transition-colors" role="menuitem">
+                                            <svg class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                                            Solicitar Coleta
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -4404,6 +4409,23 @@
                 <p id="edit-item-desc-complement-text" class="text-sm text-blue-700 font-medium italic"></p>
             </div>
 
+            <div id="edit-item-orcamento-section" class="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50/50 space-y-2.5">
+                <label for="edit-item-estoque-checkbox" class="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <div class="flex items-center gap-2.5">
+                        <input type="checkbox" id="edit-item-estoque-checkbox" class="w-4 h-4 text-amber-600 border-amber-300 rounded focus:ring-amber-500 cursor-pointer">
+                        <div>
+                            <span class="text-xs font-black text-amber-900 uppercase tracking-wide block">Lançamento para Estoque</span>
+                            <span class="text-[11px] font-medium text-amber-700">Atribui orçamento de estoque (E00001...) ao salvar</span>
+                        </div>
+                    </div>
+                </label>
+                <div>
+                    <label for="edit-item-orcamento-input" class="block text-[11px] font-bold text-gray-600 uppercase tracking-wide mb-1">Nº do Orçamento</label>
+                    <input type="text" id="edit-item-orcamento-input" placeholder="Ex: 1678-26 ou E00001"
+                        class="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
             <div class="mb-4">
                 <label for="edit-item-desc-input" class="block text-xs text-gray-500 uppercase tracking-wide font-semibold mb-1">Descrição / Variação</label>
                 <textarea id="edit-item-desc-input" rows="3"
@@ -4939,7 +4961,7 @@
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script type="module" src="js/main.js?v=202612031605"></script>
+    <script type="module" src="js/main.js?v=202612151042"></script>
     <!-- MODAL LINHA DE PRODUÇÃO -->
     <div id="production-line-modal" class="fixed hidden inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] flex flex-col overflow-hidden">
@@ -5006,6 +5028,7 @@
                             <option value="TODOS">Todos</option>
                             <option value="VENDAS">Vendas</option>
                             <option value="GARANTIA">Garantia</option>
+                            <option value="ESTOQUE">Estoque</option>
                         </select>
                     </div>
                 </div>
@@ -5073,6 +5096,16 @@
                 </button>
             </div>
             <div class="p-6 space-y-4 overflow-y-auto max-h-[75vh]">
+                <label for="lp-add-estoque-checkbox" class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-50 cursor-pointer transition-colors select-none">
+                    <div class="flex items-center gap-2.5">
+                        <input type="checkbox" id="lp-add-estoque-checkbox" class="w-4 h-4 text-amber-600 border-amber-300 rounded focus:ring-amber-500 cursor-pointer">
+                        <div>
+                            <span class="text-xs font-black text-amber-900 uppercase tracking-wide block">Lançamento para Estoque</span>
+                            <span class="text-[11px] font-medium text-amber-700">Gera orçamento automático (ex: E00001) e marca como Estoque</span>
+                        </div>
+                    </div>
+                    <span id="lp-add-estoque-preview" class="hidden px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-xs font-black"></span>
+                </label>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label for="lp-add-orcamento-input" class="block text-xs font-bold text-gray-600 uppercase mb-1">Nº do Orçamento *</label>
@@ -5110,32 +5143,41 @@
                     <label for="lp-add-desc-input" class="block text-xs font-bold text-gray-600 uppercase mb-1">Descrição / Complemento</label>
                     <textarea id="lp-add-desc-input" rows="2" placeholder="Descrição do item ou observação de fabricação..." class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"></textarea>
                 </div>
-                <div>
-                    <label for="lp-add-resp-input" class="block text-xs font-bold text-gray-600 uppercase mb-1">Responsável</label>
-                    <div id="lp-add-resp-select-group" class="flex items-center gap-1.5">
-                        <select id="lp-add-resp-input"
-                            class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm font-semibold text-gray-800 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                            <option value="">-- Sem responsável --</option>
-                        </select>
-                        <button type="button" id="lp-add-resp-add-btn"
-                            class="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 font-bold text-sm transition-colors flex-shrink-0"
-                            title="Adicionar novo responsável">
-                            +
-                        </button>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="lp-add-resp-input" class="block text-xs font-bold text-gray-600 uppercase mb-1">Responsável</label>
+                        <div id="lp-add-resp-select-group" class="flex items-center gap-1.5">
+                            <select id="lp-add-resp-input"
+                                class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm font-semibold text-gray-800 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                <option value="">-- Sem responsável --</option>
+                            </select>
+                            <button type="button" id="lp-add-resp-add-btn"
+                                class="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 font-bold text-sm transition-colors flex-shrink-0"
+                                title="Adicionar novo responsável">
+                                +
+                            </button>
+                        </div>
+                        <div id="lp-add-resp-new-group" class="hidden flex items-center gap-1.5">
+                            <input type="text" id="lp-add-new-resp-input"
+                                class="flex-1 min-w-0 px-3 py-2 border border-blue-400 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                placeholder="Novo responsável...">
+                            <button type="button" id="lp-add-confirm-resp-btn"
+                                class="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex-shrink-0">
+                                OK
+                            </button>
+                            <button type="button" id="lp-add-cancel-resp-btn"
+                                class="px-2 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold transition-colors flex-shrink-0"
+                                title="Cancelar">
+                                ✕
+                            </button>
+                        </div>
                     </div>
-                    <div id="lp-add-resp-new-group" class="hidden flex items-center gap-1.5">
-                        <input type="text" id="lp-add-new-resp-input"
-                            class="flex-1 min-w-0 px-3 py-2 border border-blue-400 rounded-lg text-sm text-gray-800 focus:ring-2 focus:ring-blue-500"
-                            placeholder="Novo responsável...">
-                        <button type="button" id="lp-add-confirm-resp-btn"
-                            class="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex-shrink-0">
-                            OK
-                        </button>
-                        <button type="button" id="lp-add-cancel-resp-btn"
-                            class="px-2 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold transition-colors flex-shrink-0"
-                            title="Cancelar">
-                            ✕
-                        </button>
+                    <div>
+                        <label for="lp-add-vendedor-input" class="block text-xs font-bold text-gray-600 uppercase mb-1">Vendedor</label>
+                        <select id="lp-add-vendedor-input"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-semibold text-gray-800 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">-- Sem vendedor --</option>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -5151,11 +5193,11 @@
     </div>
     <!-- Modal de Envio de E-mail da DANFE -->
     <div id="email-danfe-modal" class="fixed hidden inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
-        <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full relative">
+        <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full relative max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100">
                 <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2">
                     <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
-                    Enviar DANFE por E-mail
+                    <span id="email-danfe-modal-title">Enviar DANFE por E-mail</span>
                 </h3>
                 <button onclick="document.getElementById('email-danfe-modal').classList.add('hidden')" class="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -5163,7 +5205,7 @@
                     </svg>
                 </button>
             </div>
-            <div class="px-6 border-b border-gray-100 flex gap-4">
+            <div id="email-danfe-tabs-bar" class="px-6 border-b border-gray-100 flex gap-4">
                 <button type="button" id="tab-btn-email" onclick="window.toggleDanfeModalTab('email')" class="py-3 text-sm font-bold border-b-2 border-indigo-600 text-indigo-600 transition-colors">Enviar DANFE</button>
                 <button type="button" id="tab-btn-coleta" onclick="window.toggleDanfeModalTab('coleta')" class="py-3 text-sm font-bold border-b-2 border-transparent text-gray-500 hover:text-gray-700 transition-colors">Solicitar Coleta</button>
             </div>
@@ -5193,6 +5235,30 @@
 
             <!-- ABA 2: Solicitar Coleta -->
             <div id="tab-content-coleta" class="p-6 space-y-4 text-left hidden">
+                <div id="coleta-missing-fields-alert" class="hidden bg-red-50 border border-red-300 text-red-700 rounded-lg px-3.5 py-2.5 text-xs">
+                    <div class="font-bold flex items-center gap-1.5 text-red-800">
+                        <svg class="w-4 h-4 text-red-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                        <span>Dados faltando:</span>
+                    </div>
+                    <div id="coleta-missing-fields-list" class="mt-1 flex flex-wrap gap-1.5"></div>
+                </div>
+                <div id="coleta-garantia-controls" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 bg-indigo-50/70 p-3 rounded-lg border border-indigo-100">
+                    <div>
+                        <label for="coleta-garantia-direcao" class="block text-[11px] font-bold text-indigo-900 mb-1">Direção da Coleta</label>
+                        <select id="coleta-garantia-direcao" class="w-full px-2.5 py-1.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white text-gray-800 focus:ring-2 focus:ring-indigo-500">
+                            <option value="reversa">Coleta no Cliente → Marksell</option>
+                            <option value="envio">Coleta na Marksell → Cliente</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="coleta-garantia-frete-conta" class="block text-[11px] font-bold text-indigo-900 mb-1">Modalidade (Orçamento)</label>
+                        <select id="coleta-garantia-frete-conta" class="w-full px-2.5 py-1.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white text-gray-800 focus:ring-2 focus:ring-indigo-500">
+                            <option value="0">0 - CIF (Remetente)</option>
+                            <option value="1">1 - FOB (Destinatário)</option>
+                            <option value="2">2 - Terceiros</option>
+                        </select>
+                    </div>
+                </div>
                 <div>
                     <label class="block text-xs font-semibold text-gray-500 mb-1">Para (E-mail da Transportadora)</label>
                     <input type="text" id="email-coleta-to" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="coleta@transportadora.com.br">
@@ -5214,7 +5280,7 @@
             </div>
 
             <!-- Rodapé comum (Drag & Drop + Botões) -->
-            <div class="px-6 pb-4">
+            <div id="email-danfe-attachment-section" class="px-6 pb-4">
                 <div id="email-danfe-drag-area" draggable="true" class="bg-indigo-50 hover:bg-indigo-100 p-3 rounded border border-indigo-300 flex items-center gap-3 cursor-grab active:cursor-grabbing transition-colors shadow-sm" title="Clique e arraste este anexo direto para o Outlook!">
                     <div class="bg-indigo-600 p-2 rounded-lg text-white">
                         <svg class="w-5 h-5 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg>

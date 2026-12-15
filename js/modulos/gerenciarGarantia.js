@@ -1564,6 +1564,15 @@ export const GerenciarGarantiaApp = (function () {
               };
           }
 
+          const solicitarColetaSatgBtn = document.getElementById('modal-satg-solicitar-coleta-btn');
+          if (solicitarColetaSatgBtn) {
+              solicitarColetaSatgBtn.onclick = async (e) => {
+                  e.preventDefault();
+                  if (_modalSatgPrintDropdownMenu) _modalSatgPrintDropdownMenu.classList.add('hidden');
+                  await _handleSolicitarColetaSatG();
+              };
+          }
+
 
         if (_btnRecusarSatg) _btnRecusarSatg.onclick = () => _updateSatgStatus('RECUSADO');
         
@@ -5604,6 +5613,135 @@ export const GerenciarGarantiaApp = (function () {
         `;
     }
 
+    async function _handleSolicitarColetaSatG(req = null) {
+        if (!req && _currentSatgRowIndex) {
+            req = _satgData.find(d => d.rowIndex === _currentSatgRowIndex);
+        }
+        if (!req && _currentActiveSatgReq) req = _currentActiveSatgReq;
+        if (!req) return;
+
+        if (typeof window.openSolicitarColetaModal !== 'function') {
+            alert('Módulo de solicitação de coleta indisponível no momento.');
+            return;
+        }
+
+        if (!_listaTransportadoras || _listaTransportadoras.length === 0) {
+            try {
+                const resT = await fetch(API_URLS.TRANSPORTADORAS || (window.API_BASE_URL + '/transportadoras'));
+                if (resT.ok) {
+                    const dataT = await resT.json();
+                    if (dataT && dataT.transportadoras) _listaTransportadoras = dataT.transportadoras;
+                }
+            } catch (e) {}
+        }
+
+        let pedido = req.idPedido ? _findPedidoVinculado(req.idPedido) : null;
+        if (req.idPedido && !pedido) {
+            try {
+                await _fetchPedidosGarantiaData();
+                pedido = _findPedidoVinculado(req.idPedido);
+            } catch (e) {}
+        }
+
+        const idRetorno = String(req.idRetornoItem || '').trim();
+        const retornoItemObj = idRetorno && typeof _retornoItemData !== 'undefined'
+            ? _retornoItemData.find(r => String(r.idRetornoItem || '').trim() === idRetorno)
+            : null;
+
+        let transportadoraEmail = '';
+        const transpRef = String((pedido && pedido.transportadora) || (retornoItemObj && retornoItemObj.transportadora) || '').trim();
+        if (transpRef && Array.isArray(_listaTransportadoras) && _listaTransportadoras.length > 0) {
+            const normRef = _normalizeStr(transpRef);
+            const foundTransp = _listaTransportadoras.find(t =>
+                String(t.codigo || '').trim() === transpRef ||
+                _extractTransportadoraCodigo(t.nome || t.fantasia || t.nomeFantasia || t.razaoSocial) === transpRef ||
+                _normalizeStr(_getTransportadoraDisplayName(t)) === normRef ||
+                _normalizeStr(t.nome || t.razaoSocial || '') === normRef
+            );
+            if (foundTransp && foundTransp.email) {
+                transportadoraEmail = String(foundTransp.email).trim();
+            }
+        }
+
+        let enderecoStr = '';
+        let cidadeUf = req.localRevenda && req.localRevenda !== '-' ? String(req.localRevenda).trim() : '';
+        let cep = '';
+        let volumes = '1';
+        let pesoTotal = '0';
+        let dimensoes = '32 cm x 68 cm x 15 cm';
+        let freteConta = '';
+
+        if (pedido) {
+            if (pedido.endereco || pedido.bairro) {
+                const endParts = [
+                    pedido.endereco || '',
+                    pedido.numeroEndereco ? pedido.numeroEndereco : ''
+                ].filter(Boolean).join(', ');
+                const extraParts = [
+                    pedido.complemento || '',
+                    pedido.bairro || ''
+                ].filter(Boolean).join(' - ');
+                enderecoStr = [endParts, extraParts].filter(Boolean).join(' - ').trim();
+            }
+            if (pedido.cidade || pedido.estado) {
+                cidadeUf = [pedido.cidade || '', pedido.estado || ''].filter(Boolean).join(' - ').trim();
+            }
+            if (pedido.cep) cep = String(pedido.cep).trim();
+            if (pedido.volume) volumes = String(pedido.volume).trim();
+
+            const pesoNum = _parsePeso(pedido.pesoTotal);
+            if (pesoNum > 0) pesoTotal = pesoNum.toFixed(1);
+
+            if (pedido.embalagem && String(pedido.embalagem).includes('/')) {
+                const p = String(pedido.embalagem).split('/');
+                if (p.length >= 4 && p[1] && p[2] && p[3]) {
+                    dimensoes = `${p[2].trim()} cm x ${p[3].trim()} cm x ${p[1].trim()} cm`;
+                }
+            }
+
+            if (pedido.freteConta !== undefined && pedido.freteConta !== null) {
+                freteConta = String(pedido.freteConta).trim();
+            }
+        }
+
+        const codSatgDisplay = req.codigo
+            ? (String(req.codigo).trim().toUpperCase().startsWith('SAT-G') ? String(req.codigo).trim() : `SAT-G: ${String(req.codigo).trim()}`)
+            : '';
+
+        const pickValidDoc = (...candidates) => {
+            for (const raw of candidates) {
+                const s = String(raw || '').trim();
+                const digits = s.replace(/\D/g, '');
+                if (digits.length === 11 || digits.length === 14) return s;
+            }
+            return '';
+        };
+        const resolvedCnpj = pickValidDoc(req.cpf, req.cpfCnpj, pedido && pedido.cpfCnpj, pedido && pedido.cpf);
+
+        const pickValidText = (...candidates) => {
+            for (const raw of candidates) {
+                const s = String(raw || '').trim();
+                if (s && s !== '-' && s.toLowerCase() !== 'sistema') return s;
+            }
+            return '';
+        };
+
+        window.openSolicitarColetaModal({
+            codigoSatg: codSatgDisplay,
+            cliente: pickValidText(pedido && pedido.destinatario, req.cliente, pedido && pedido.cliente),
+            cnpj: resolvedCnpj,
+            enderecoStr,
+            cidadeUf,
+            cep,
+            freteConta,
+            volumes,
+            pesoTotal,
+            dimensoes,
+            notaFiscal: req.notaFiscal && req.notaFiscal !== '-' ? req.notaFiscal : '',
+            transportadoraEmail
+        });
+    }
+
     function _handlePrintSatG(hidePrices = false) {
         if (!_currentSatgRowIndex && !_currentActiveSatgReq) return;
         let req = _satgData.find(d => d.rowIndex === _currentSatgRowIndex);
@@ -5763,6 +5901,10 @@ export const GerenciarGarantiaApp = (function () {
                         <div class="field">
                             <span class="field-label">Nota Fiscal</span>
                             <span class="field-value">${req.notaFiscal || '-'}</span>
+                        </div>
+                        <div class="field">
+                            <span class="field-label">Nº Pedido</span>
+                            <span class="field-value">${req.numeroRequisicao || '-'}</span>
                         </div>
                     </div>
                     
@@ -6007,9 +6149,10 @@ export const GerenciarGarantiaApp = (function () {
         content.push(sectionHeader('Equipamento com Defeito'));
         content.push({
             columns: [
-                { width: '50%', ...fieldCard('Equipamento (Modelo e Ano)', req.equipamento) },
-                { width: '25%', ...fieldCard('Nº Série', req.numeroSerie) },
-                { width: '25%', ...fieldCard('Nota Fiscal', req.notaFiscal) }
+                { width: '40%', ...fieldCard('Equipamento (Modelo e Ano)', req.equipamento) },
+                { width: '20%', ...fieldCard('Nº Série', req.numeroSerie) },
+                { width: '20%', ...fieldCard('Nota Fiscal', req.notaFiscal) },
+                { width: '20%', ...fieldCard('Nº Pedido', req.numeroRequisicao) }
             ],
             columnGap: 5,
             margin: [0, 0, 0, 4]
@@ -6380,6 +6523,10 @@ export const GerenciarGarantiaApp = (function () {
                         <div class="field">
                             <span class="field-label">Nota Fiscal</span>
                             <span class="field-value">${req.notaFiscal || '-'}</span>
+                        </div>
+                        <div class="field">
+                            <span class="field-label">Nº Pedido</span>
+                            <span class="field-value">${req.numeroRequisicao || '-'}</span>
                         </div>
                     </div>
                     

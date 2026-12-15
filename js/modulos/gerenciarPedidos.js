@@ -1,11 +1,14 @@
 import { API_URLS } from '../apiConfig.js';
-import { debounce, getProducaoPrazoInfo } from '../utils.js?v=202612031605';
+import { debounce, getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOrcamento, getNextEstoqueOrcamento } from '../utils.js?v=202612101625';
 
 export const GerenciarPedidosApp = (function () {
     let _allPedidos = [];
     let _filteredPedidos = [];
     let _preProducaoItems = [];
     let _garantiaProducaoItems = [];
+    let _garantiaItensDetalhe = [];
+    let _garantiaItensDetalhePromise = null;
+    let _garantiaItensDetalheLoaded = false;
     let _state = {
         currentPage: 1,
         pageSize: 30,
@@ -25,6 +28,39 @@ export const GerenciarPedidosApp = (function () {
     let _pedidosBroadcast = null;
     let _selectedResponsaveisLp = new Set();
     let _lpRespPrefsLoaded = false;
+
+    function _escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    async function _fetchGarantiaItensDetalhe(force = false) {
+        if (_garantiaItensDetalhePromise) return _garantiaItensDetalhePromise;
+        if (_garantiaItensDetalheLoaded && !force) return _garantiaItensDetalhe;
+        if (!API_URLS.GARANTIA_ITENS_DETALHE) return [];
+
+        _garantiaItensDetalhePromise = (async () => {
+            try {
+                const res = await fetch(`${API_URLS.GARANTIA_ITENS_DETALHE}?t=${Date.now()}`, { mode: 'cors' });
+                if (res.ok) {
+                    const json = await res.json();
+                    _garantiaItensDetalhe = Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
+                    _garantiaItensDetalheLoaded = true;
+                }
+            } catch (e) {
+                console.warn('[LinhaProducao] Erro ao buscar detalhes de garantia:', e);
+            } finally {
+                _garantiaItensDetalhePromise = null;
+            }
+            return _garantiaItensDetalhe;
+        })();
+
+        return _garantiaItensDetalhePromise;
+    }
 
     function _initCrossTabSync() {
         if (_pedidosBroadcast) return;
@@ -1416,6 +1452,8 @@ export const GerenciarPedidosApp = (function () {
                     dataProducao: (extra && extra.data) ? extra.data : '', // Pegando a data da aba de produção
                     responsavel: (extra && extra.responsavel) ? extra.responsavel : '', // Novo campo de Responsável
                     vendedorProducao: (extra && extra.vendedor) ? extra.vendedor : '',
+                    orcamentoProducao: (extra && extra.orcamento) ? extra.orcamento : '',
+                    origemProducao: (extra && extra.origem) ? extra.origem : '',
                     index: index // Adicionando o índice original
                 });
             }
@@ -5123,6 +5161,9 @@ export const GerenciarPedidosApp = (function () {
                 _preProducaoItems = [];
                 _garantiaProducaoItems = [];
             }
+            if (_garantiaProducaoItems.length > 0 && (!_garantiaItensDetalheLoaded || force)) {
+                await _fetchGarantiaItensDetalhe(!!force);
+            }
             _filterPedidos();
             const lpModalEl = document.getElementById('production-line-modal');
             if (lpModalEl && !lpModalEl.classList.contains('hidden')) {
@@ -5181,7 +5222,7 @@ export const GerenciarPedidosApp = (function () {
         return new Date(dateStr);
     }
 
-    function _updatePedidoItemInCache(pedido, itemIndex, newStatus, newDescription, responsavel, dataPedido, quantidade, vendedor) {
+    function _updatePedidoItemInCache(pedido, itemIndex, newStatus, newDescription, responsavel, dataPedido, quantidade, vendedor, orcamento, origem) {
         if (!pedido) return;
         if (!pedido.detalhesProducao) pedido.detalhesProducao = {};
         
@@ -5207,7 +5248,9 @@ export const GerenciarPedidosApp = (function () {
                 data: dataPedido !== undefined ? dataPedido : (prev.data || ''),
                 responsavel: responsavel !== undefined ? responsavel : (prev.responsavel || ''),
                 quantidade: quantidade !== undefined ? quantidade : (prev.quantidade !== undefined ? prev.quantidade : ''),
-                vendedor: vendedor !== undefined ? vendedor : (prev.vendedor || '')
+                vendedor: vendedor !== undefined ? vendedor : (prev.vendedor || ''),
+                orcamento: orcamento !== undefined ? orcamento : (prev.orcamento || ''),
+                origem: origem !== undefined ? origem : (prev.origem || '')
             };
         });
 
@@ -5998,6 +6041,8 @@ export const GerenciarPedidosApp = (function () {
         const confirmBtn = document.getElementById('confirm-lp-add-item-btn');
 
         const orcInput = document.getElementById('lp-add-orcamento-input');
+        const estoqueCheckbox = document.getElementById('lp-add-estoque-checkbox');
+        const estoquePreview = document.getElementById('lp-add-estoque-preview');
         const dateInput = document.getElementById('lp-add-date-input');
         const searchInput = document.getElementById('lp-add-product-search');
         const resultsEl = document.getElementById('lp-add-product-results');
@@ -6006,6 +6051,7 @@ export const GerenciarPedidosApp = (function () {
         const statusInput = document.getElementById('lp-add-status-input');
         const descInput = document.getElementById('lp-add-desc-input');
         const respInput = document.getElementById('lp-add-resp-input');
+        const vendInput = document.getElementById('lp-add-vendedor-input');
 
         if (!modal || !confirmBtn) return;
 
@@ -6013,7 +6059,15 @@ export const GerenciarPedidosApp = (function () {
         const now = new Date();
         const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
+        let previousManualOrc = '';
         orcInput.value = '';
+        orcInput.readOnly = false;
+        orcInput.classList.remove('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+        if (estoqueCheckbox) estoqueCheckbox.checked = false;
+        if (estoquePreview) {
+            estoquePreview.textContent = '';
+            estoquePreview.classList.add('hidden');
+        }
         dateInput.value = todayStr;
         searchInput.value = '';
         skuInput.value = '';
@@ -6022,6 +6076,36 @@ export const GerenciarPedidosApp = (function () {
         descInput.value = '';
         resultsEl.classList.add('hidden');
         resultsEl.innerHTML = '';
+
+        const applyAddEstoqueState = (checked) => {
+            if (checked) {
+                if (!isEstoqueOrcamento(orcInput.value)) {
+                    previousManualOrc = orcInput.value.trim();
+                }
+                const nextEstoqueOrc = getNextEstoqueOrcamento([_allPedidos, _preProducaoItems, _garantiaProducaoItems]);
+                orcInput.value = nextEstoqueOrc;
+                orcInput.readOnly = true;
+                orcInput.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                if (estoquePreview) {
+                    estoquePreview.textContent = nextEstoqueOrc;
+                    estoquePreview.classList.remove('hidden');
+                }
+            } else {
+                orcInput.readOnly = false;
+                orcInput.classList.remove('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                if (isEstoqueOrcamento(orcInput.value)) {
+                    orcInput.value = previousManualOrc;
+                }
+                if (estoquePreview) {
+                    estoquePreview.textContent = '';
+                    estoquePreview.classList.add('hidden');
+                }
+            }
+        };
+
+        if (estoqueCheckbox) {
+            estoqueCheckbox.onchange = () => applyAddEstoqueState(estoqueCheckbox.checked);
+        }
 
         // Dropdown de responsáveis cadastrados + botão "+"
         const getAddResponsavel = _setupResponsavelSelectWidget({
@@ -6034,6 +6118,13 @@ export const GerenciarPedidosApp = (function () {
             cancelBtnEl: document.getElementById('lp-add-cancel-resp-btn'),
             currentVal: ''
         });
+
+        if (vendInput) {
+            const vendedoresList = _getAllVendedoresList();
+            vendInput.innerHTML = '<option value="">-- Sem vendedor --</option>' +
+                vendedoresList.map(v => `<option value="${String(v).replace(/"/g, '&quot;')}">${v}</option>`).join('');
+            vendInput.value = '';
+        }
 
         // Busca de produtos no catálogo global window._allProducts
         const renderSearchResults = (term) => {
@@ -6107,6 +6198,9 @@ export const GerenciarPedidosApp = (function () {
             const data = dateInput.value;
             const status = statusInput.value || 'EM PRODUÇÃO';
             const resp = getAddResponsavel();
+            const vendedor = vendInput ? vendInput.value.trim() : '';
+            const isEstoqueLaunch = Boolean(estoqueCheckbox && estoqueCheckbox.checked) || isEstoqueOrcamento(orcamento);
+            const origemFinal = isEstoqueLaunch ? 'Estoque' : 'Orçamento';
 
             if (!orcamento) {
                 alert('Informe o número do orçamento.');
@@ -6165,9 +6259,10 @@ export const GerenciarPedidosApp = (function () {
                         itemIndex: '',
                         newDescription: desc,
                         responsavel: resp,
+                        vendedor: vendedor,
                         quantidade: qty,
                         dataPedido: data,
-                        origem: 'Orçamento',
+                        origem: origemFinal,
                         isManualPreProd: true
                     })
                 });
@@ -6189,7 +6284,7 @@ export const GerenciarPedidosApp = (function () {
                         String(p.numero) === String(resJson.numeroPedido)
                     );
                     if (pFound && resJson.itemIndex !== '') {
-                        _updatePedidoItemInCache(pFound, resJson.itemIndex, status, desc, resp, data);
+                        _updatePedidoItemInCache(pFound, resJson.itemIndex, status, desc, resp, data, undefined, vendedor, orcamento, origemFinal);
                         _updateOrderRowStatus(pFound);
                     } else {
                         fetchPedidos(true);
@@ -6208,7 +6303,8 @@ export const GerenciarPedidosApp = (function () {
                         quantidade: qty,
                         data,
                         responsavel: resp,
-                        origem: 'Orçamento'
+                        vendedor,
+                        origem: origemFinal
                     });
                     if (typeof Toastify !== 'undefined') {
                         Toastify({ text: `Item ${sku} adicionado à Linha de Produção!`, duration: 2500, style: { background: "#10b981" } }).showToast();
@@ -6224,9 +6320,10 @@ export const GerenciarPedidosApp = (function () {
                     itemIndex: resJson.itemIndex !== undefined ? resJson.itemIndex : '',
                     newDescription: desc,
                     responsavel: resp,
+                    vendedor,
                     dataPedido: data,
                     quantidade: qty,
-                    origem: 'Orçamento'
+                    origem: origemFinal
                 });
 
                 closeModal();
@@ -6292,8 +6389,10 @@ export const GerenciarPedidosApp = (function () {
                     }
                     const itemVendFull = item.vendedorProducao ? _getVendedorName(item.vendedorProducao) : '';
                     const itemVendedor = (itemVendFull && itemVendFull !== '-') ? itemVendFull.split(' ')[0] : orderVendedor;
+                    const itemOrc = String(item.orcamentoProducao || orcamento || '').trim();
+                    const itemIsEstoque = isEstoqueOrcamento(itemOrc, item.origemProducao);
                     // Usamos uma chave composta para mostrar itens por pedido/empresa
-                    const key = `${codigo}_${numeroPedido}_${item.descricaoPersonalizada || ''}`; 
+                    const key = `${codigo}_${numeroPedido}_${item.descricaoPersonalizada || ''}_${itemOrc}`; 
                     
                     if (!aggregatedItems[key]) {
                         aggregatedItems[key] = {
@@ -6304,7 +6403,7 @@ export const GerenciarPedidosApp = (function () {
                             data: item.dataProducao || dataPedido,
                             vendedor: itemVendedor,
                             empresa: empresa,
-                            orcamento: orcamento,
+                            orcamento: itemOrc,
                             numeroPedido: numeroPedido,
                             pedidoId: finalId,
                             itemIndex: item.index,
@@ -6314,7 +6413,8 @@ export const GerenciarPedidosApp = (function () {
                             domRef: String(numeroPedido),
                             isPreProducao: false,
                             isGarantia: false,
-                            tipo: 'VENDAS'
+                            isEstoque: itemIsEstoque,
+                            tipo: itemIsEstoque ? 'ESTOQUE' : 'VENDAS'
                         };
                     } else if (item.vendedorProducao && itemVendedor) {
                         aggregatedItems[key].vendedor = itemVendedor;
@@ -6338,6 +6438,7 @@ export const GerenciarPedidosApp = (function () {
             const preDesc = pre.descricaocomplementar || pre.descricaoPersonalizada || pre.descricao || '';
             const preVendFull = _getVendedorName(pre.vendedor || '');
             const preVendedor = (preVendFull && preVendFull !== '-') ? preVendFull.split(' ')[0] : '';
+            const preIsEstoque = isEstoqueOrcamento(preOrc, pre.origem);
 
             const safeOrcRef = 'PRE_' + preOrc.replace(/[^a-zA-Z0-9_-]/g, '_');
             const key = `PRE_${preSku}_${preOrc}`;
@@ -6359,7 +6460,8 @@ export const GerenciarPedidosApp = (function () {
                     domRef: safeOrcRef,
                     isPreProducao: true,
                     isGarantia: false,
-                    tipo: 'VENDAS'
+                    isEstoque: preIsEstoque,
+                    tipo: preIsEstoque ? 'ESTOQUE' : 'VENDAS'
                 };
             }
         });
@@ -6378,13 +6480,29 @@ export const GerenciarPedidosApp = (function () {
                 respSat = window.GerenciarGarantiaApp.getSatgResponsavel(garPid, gar.orcamento);
             }
 
-            const garDesc = gar.descricaocomplementar || gar.descricaoPersonalizada || gar.descricao || '';
+            const cleanGarPed = garPid.replace(/^GAR-/, '');
+            const detalheGar = _garantiaItensDetalhe.find(d => {
+                const dPed = String(d.idPedido || '').trim().replace(/^GAR-/, '');
+                const dProd = String(d.idProduto || '').trim();
+                return cleanGarPed && dPed === cleanGarPed && dProd === garSku;
+            });
+
+            const cachedProds = Array.isArray(window._allProducts) ? window._allProducts : [];
+            const prodCatalog = cachedProds.find(p => String(p.codigo || '').trim() === garSku);
+            const rawGarDesc = gar.descricaocomplementar || gar.descricaoPersonalizada || gar.descricao || '';
+            const customGarDesc = (detalheGar && detalheGar.descricao) ? String(detalheGar.descricao).trim() : '';
+            const garDesc = (customGarDesc && (!rawGarDesc || (prodCatalog && prodCatalog.descricao && rawGarDesc.trim() === String(prodCatalog.descricao).trim())))
+                ? customGarDesc
+                : (rawGarDesc || customGarDesc);
+            const garObs = String(gar.observacoes || gar.observacao || (detalheGar && detalheGar.observacoes) || '').trim();
+
             const safeGarRef = 'GAR_' + garPid.replace(/[^a-zA-Z0-9_-]/g, '_') + (garIdx !== '' ? `_${garIdx}` : '');
             const key = `GAR_${garPid}_${garIdx}_${garSku}`;
             if (!aggregatedItems[key]) {
                 aggregatedItems[key] = {
                     codigo: garSku,
                     descricao: garDesc || garSku,
+                    observacao: garObs,
                     quantidadeTotal: parseFloat(gar.quantidade) || 1,
                     data: gar.data || '',
                     vendedor: respSat || '',
@@ -6443,12 +6561,14 @@ export const GerenciarPedidosApp = (function () {
             });
         }
 
-        // Aplicar o filtro de Tipo (TODOS, VENDAS, GARANTIA)
+        // Aplicar o filtro de Tipo (TODOS, VENDAS, GARANTIA, ESTOQUE)
         const tipoFilter = _state.linhaProducaoFilterTipo ? _state.linhaProducaoFilterTipo.value : 'TODOS';
         if (tipoFilter === 'VENDAS') {
             itemsArray = itemsArray.filter(item => item.tipo === 'VENDAS');
         } else if (tipoFilter === 'GARANTIA') {
             itemsArray = itemsArray.filter(item => item.tipo === 'GARANTIA');
+        } else if (tipoFilter === 'ESTOQUE') {
+            itemsArray = itemsArray.filter(item => item.tipo === 'ESTOQUE');
         }
 
         // Se o filtro for GARANTIA, oculta o botão + Adicionar Item manualmente; caso contrário, exibe
@@ -6479,6 +6599,7 @@ export const GerenciarPedidosApp = (function () {
                 const pedido = String(i.numeroPedido || '').toLowerCase();
                 const cod = String(i.codigo || '').toLowerCase();
                 const desc = String(i.descricao || i.descricaoPersonalizada || '').toLowerCase();
+                const obs = String(i.observacao || '').toLowerCase();
                 const vend = String(i.vendedor || '').toLowerCase();
                 const resp = String(i.responsavel || '').toLowerCase();
 
@@ -6487,10 +6608,27 @@ export const GerenciarPedidosApp = (function () {
                        pedido.includes(searchTerm) ||
                        cod.includes(searchTerm) ||
                        desc.includes(searchTerm) ||
+                       obs.includes(searchTerm) ||
                        vend.includes(searchTerm) ||
                        resp.includes(searchTerm);
             });
         }
+
+        const catalogProducts = Array.isArray(window._allProducts) && window._allProducts.length > 0 ? window._allProducts : null;
+        const catalogMap = {};
+        if (catalogProducts) {
+            catalogProducts.forEach(p => {
+                const cod = String(p.codigo || '').trim();
+                if (cod) catalogMap[cod] = p;
+            });
+        }
+        itemsArray.forEach(item => {
+            const prod = catalogMap[String(item.codigo || '').trim()];
+            const unitW = getProductUnitWeight(prod);
+            const qty = parseFloat(item.quantidadeTotal) || 0;
+            item.pesoUnitario = unitW;
+            item.pesoTotal = unitW > 0 ? unitW * qty : 0;
+        });
 
         // Atualizar contador de pedidos e itens no badge
         if (_state.linhaProducaoCountBadge) {
@@ -6538,7 +6676,7 @@ export const GerenciarPedidosApp = (function () {
         _renderProductionLineTable(itemsArray);
         _state.linhaProducaoModal.classList.remove('hidden');
 
-        // 4. Enriquecer com dados de produto (imagem/descrição)
+        // 4. Enriquecer com dados de produto (imagem/descrição/peso)
         setTimeout(() => _enrichProductionLineWithProductData(itemsArray), 50);
     }
 
@@ -6567,23 +6705,29 @@ export const GerenciarPedidosApp = (function () {
                             const orcSafe = String(item.orcamento || '').replace(/'/g, "\\'");
                             const subtitleHtml = item.isGarantia
                                 ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200 text-[10px] font-black uppercase mr-1.5">Garantia</span>${item.vendedor ? `<span class="text-blue-600 font-bold">${item.vendedor}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-600 font-semibold">${item.empresa || 'Cliente Garantia'}</span>`
-                                : item.isPreProducao
-                                    ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span>${item.vendedor ? `<span class="text-blue-600 font-bold">${item.vendedor}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-400 font-semibold">Aguardando pedido</span>`
-                                    : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span><span class="text-blue-600 font-bold">${item.vendedor || '-'}</span> <span class="mx-1 text-gray-400">-</span> <span class="text-gray-500">${item.empresa}</span>`;
+                                : item.isEstoque
+                                    ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black uppercase mr-1.5">Estoque</span>${item.vendedor ? `<span class="text-blue-600 font-bold">${item.vendedor}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-500 font-semibold">${item.empresa || 'Produção para Estoque'}</span>`
+                                    : item.isPreProducao
+                                        ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span>${item.vendedor ? `<span class="text-blue-600 font-bold">${item.vendedor}</span> <span class="mx-1 text-gray-400">-</span> ` : ''}<span class="text-gray-400 font-semibold">Aguardando pedido</span>`
+                                        : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase mr-1.5">Venda</span><span class="text-blue-600 font-bold">${item.vendedor || '-'}</span> <span class="mx-1 text-gray-400">-</span> <span class="text-gray-500">${item.empresa}</span>`;
 
                             const topTagHtml = item.isGarantia
                                 ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-black uppercase tracking-wide">${item.orcamento ? (String(item.orcamento).startsWith('SAT-G') ? item.orcamento : `SAT-G: ${item.orcamento}`) : (item.numeroPedido || 'Garantia')}</span>${item.numeroPedido && item.orcamento ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-black uppercase tracking-wide">Pedido #${item.numeroPedido}</span>` : ''}`
                                 : (item.orcamento && item.orcamento !== '0'
-                                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100 text-[10px] font-black uppercase tracking-wide">Orç.: ${item.orcamento}</span>`
+                                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded ${item.isEstoque ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-blue-50 text-blue-600 border-blue-100'} border text-[10px] font-black uppercase tracking-wide">Orç.: ${item.orcamento}</span>`
                                     : (item.numeroPedido && item.numeroPedido !== 'N/A'
                                         ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-black uppercase tracking-wide">Pedido #${item.numeroPedido}</span>`
                                         : ''));
 
+                            const itemPesoVal = Number(item.pesoTotal) || 0;
+                            const pesoTagHtml = `<span class="lp-item-peso-badge ${itemPesoVal > 0 ? 'inline-flex' : 'hidden'} items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-black uppercase tracking-wide" data-lp-peso-sku="${_escapeHtml(item.codigo)}" data-lp-peso-qty="${parseFloat(item.quantidadeTotal) || 0}">${itemPesoVal > 0 ? `Peso Total: ${_escapeHtml(formatWeightKg(itemPesoVal))}` : ''}</span>`;
+
                             return `
                             <tr class="hover:bg-blue-50/30 transition-colors">
                                 <td class="px-6 py-4">
-                                    <div class="flex items-center gap-2 mb-2">
+                                    <div class="flex items-center gap-2 flex-wrap mb-2">
                                         ${topTagHtml}
+                                        ${pesoTagHtml}
                                         <button onclick="GerenciarPedidosApp.handleEditItemDescription('${item.pedidoId}', '${item.codigo}', ${idxArg}, event, '${orcSafe}')"
                                                 class="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
                                                 title="Editar descrição, responsável, vendedor e quantidade">
@@ -6600,11 +6744,16 @@ export const GerenciarPedidosApp = (function () {
                                             </div>
                                             <span class="text-[9px] font-black text-gray-400 uppercase tracking-tighter">SKU-${item.codigo}</span>
                                         </div>
-                                        <div>
+                                        <div class="min-w-0">
                                             <p class="font-black text-gray-800 text-base" id="lp-desc-${item.codigo}-${domRef}">${item.descricao || item.codigo}</p>
                                             <p class="text-xs font-bold text-blue-500 uppercase tracking-widest mt-0.5">
                                                 ${subtitleHtml}
                                             </p>
+                                            ${item.observacao ? `
+                                            <div class="lp-obs-box mt-1.5 inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 max-w-full">
+                                                <span class="font-black text-amber-800 uppercase shrink-0">Obs.:</span>
+                                                <span class="font-semibold whitespace-pre-line break-words">${_escapeHtml(item.observacao)}</span>
+                                            </div>` : ''}
                                         </div>
                                     </div>
                                 </td>
@@ -6673,10 +6822,21 @@ export const GerenciarPedidosApp = (function () {
                 if (!res.ok) return;
                 const json = await res.json();
                 products = json.data || json || [];
+                if (Array.isArray(products) && products.length > 0) {
+                    window._allProducts = products;
+                }
+            }
+
+            const prodMap = {};
+            if (Array.isArray(products)) {
+                products.forEach(p => {
+                    const cod = String(p.codigo || '').trim();
+                    if (cod) prodMap[cod] = p;
+                });
             }
 
             items.forEach(item => {
-                const prod = products.find(p => String(p.codigo || '').trim() === String(item.codigo).trim());
+                const prod = prodMap[String(item.codigo || '').trim()];
                 if (prod) {
                     const domRef = item.domRef || item.numeroPedido;
                     const imgId = `lp-img-${item.codigo}-${domRef}`;
@@ -6692,6 +6852,24 @@ export const GerenciarPedidosApp = (function () {
                     }
                 }
             });
+
+            if (_state.linhaProducaoContent) {
+                _state.linhaProducaoContent.querySelectorAll('.lp-item-peso-badge').forEach(badge => {
+                    const sku = String(badge.dataset.lpPesoSku || '').trim();
+                    const qty = parseFloat(badge.dataset.lpPesoQty) || 0;
+                    const unitW = getProductUnitWeight(prodMap[sku]);
+                    const pesoItem = unitW > 0 ? unitW * qty : 0;
+                    if (pesoItem > 0) {
+                        badge.textContent = `Peso Total: ${formatWeightKg(pesoItem)}`;
+                        badge.classList.remove('hidden');
+                        badge.classList.add('inline-flex');
+                    } else {
+                        badge.textContent = '';
+                        badge.classList.add('hidden');
+                        badge.classList.remove('inline-flex');
+                    }
+                });
+            }
         } catch (e) {
             console.warn('[LinhaProducao] Erro ao enriquecer:', e);
         }
@@ -6943,8 +7121,17 @@ export const GerenciarPedidosApp = (function () {
 
             if (_allPedidos.length === 0 && _garantiaProducaoItems.length === 0) {
                 await fetchPedidos();
+            } else if (_garantiaProducaoItems.length > 0 && !_garantiaItensDetalheLoaded) {
+                await _fetchGarantiaItensDetalhe();
             }
             _showProductionLine();
+            if (_garantiaProducaoItems.length > 0) {
+                _fetchGarantiaItensDetalhe(true).then(() => {
+                    if (_state.linhaProducaoModal && !_state.linhaProducaoModal.classList.contains('hidden')) {
+                        _showProductionLine();
+                    }
+                });
+            }
         },
         showProductionLine: _showProductionLine,
         toggleItemStatusDropdown: _toggleItemStatusDropdown,
@@ -7030,6 +7217,9 @@ export const GerenciarPedidosApp = (function () {
             const currentDescEl = document.getElementById('edit-item-desc-current');
             const complementContainer = document.getElementById('edit-item-desc-complement-container');
             const complementText = document.getElementById('edit-item-desc-complement-text');
+            const orcSectionEl = document.getElementById('edit-item-orcamento-section');
+            const estoqueEditCb = document.getElementById('edit-item-estoque-checkbox');
+            const orcEditInput = document.getElementById('edit-item-orcamento-input');
             const inputEl = document.getElementById('edit-item-desc-input');
             const respEl = document.getElementById('edit-item-responsavel-input');
             const dateEl = document.getElementById('edit-item-date-input');
@@ -7038,6 +7228,48 @@ export const GerenciarPedidosApp = (function () {
             const saveBtn = document.getElementById('save-edit-item-desc-btn');
 
             if (!modal || !currentDescEl || !inputEl || !saveBtn) return;
+
+            const currentItemOrc = String((pedido ? (item.orcamentoProducao || finalOrcamento) : finalOrcamento) || '').trim();
+            const currentItemOrigem = pedido ? (item.origemProducao || '') : (preItem ? (preItem.origem || '') : (garItem ? 'Garantia' : ''));
+            const initialIsEstoque = !garItem && isEstoqueOrcamento(currentItemOrc, currentItemOrigem);
+            let previousNonEstoqueEditOrc = initialIsEstoque ? '' : currentItemOrc;
+            const existingValidEstoqueOrc = /^E\d+$/i.test(currentItemOrc) ? currentItemOrc.toUpperCase() : '';
+
+            if (orcSectionEl) {
+                if (garItem) {
+                    orcSectionEl.classList.add('hidden');
+                } else {
+                    orcSectionEl.classList.remove('hidden');
+                }
+            }
+            if (orcEditInput) {
+                orcEditInput.value = currentItemOrc;
+                orcEditInput.readOnly = initialIsEstoque;
+                if (initialIsEstoque) {
+                    orcEditInput.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                } else {
+                    orcEditInput.classList.remove('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                }
+            }
+            if (estoqueEditCb) {
+                estoqueEditCb.checked = initialIsEstoque;
+                estoqueEditCb.onchange = () => {
+                    if (!orcEditInput) return;
+                    if (estoqueEditCb.checked) {
+                        if (!isEstoqueOrcamento(orcEditInput.value)) {
+                            previousNonEstoqueEditOrc = orcEditInput.value.trim();
+                        }
+                        const assignedOrc = existingValidEstoqueOrc || getNextEstoqueOrcamento([_allPedidos, _preProducaoItems, _garantiaProducaoItems]);
+                        orcEditInput.value = assignedOrc;
+                        orcEditInput.readOnly = true;
+                        orcEditInput.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                    } else {
+                        orcEditInput.readOnly = false;
+                        orcEditInput.classList.remove('bg-amber-50', 'text-amber-900', 'border-amber-300', 'cursor-not-allowed');
+                        orcEditInput.value = previousNonEstoqueEditOrc;
+                    }
+                };
+            }
 
             // Busca o nome original real no cache de produtos
             const prod = _enrichedProductsMap[item.codigo];
@@ -7133,6 +7365,15 @@ export const GerenciarPedidosApp = (function () {
                 const novaData = dateEl ? dateEl.value.trim() : '';
                 const novoVendedor = vendEl ? vendEl.value.trim() : '';
                 const novaQtd = qtyEl ? parseFloat(qtyEl.value) : (parseFloat(item.quantidadeProducao ?? item.quantidade) || 1);
+                const novoOrcamento = (!garItem && orcEditInput) ? orcEditInput.value.trim() : finalOrcamento;
+                const isEstoqueSave = !garItem && (Boolean(estoqueEditCb && estoqueEditCb.checked) || isEstoqueOrcamento(novoOrcamento));
+                const novaOrigem = garItem ? 'Garantia' : (isEstoqueSave ? 'Estoque' : (pedido ? 'Vendas' : 'Orçamento'));
+
+                if (!garItem && orcEditInput && !novoOrcamento) {
+                    alert('Informe o número do orçamento ou marque Lançamento para Estoque.');
+                    orcEditInput.focus();
+                    return;
+                }
 
                 if (qtyEl && (isNaN(novaQtd) || novaQtd <= 0)) {
                     alert('Informe uma quantidade válida maior que zero.');
@@ -7164,11 +7405,12 @@ export const GerenciarPedidosApp = (function () {
                             vendedor: novoVendedor,
                             itemIndex: pedido ? index : (garItem ? (garItem.itemIndex !== undefined ? garItem.itemIndex : index) : ''),
                             numeroPedido: finalNumPedido,
-                            orcamento: finalOrcamento,
+                            orcamento: novoOrcamento,
+                            originalOrcamento: currentItemOrc,
                             newStatus: item.status || 'OK',
                             quantidade: novaQtd,
                             dataPedido: dataToSend,
-                            origem: garItem ? 'Garantia' : undefined,
+                            origem: novaOrigem,
                             cliente: garItem ? (garItem.cliente || '') : undefined,
                             ...(dateChanged ? { isDateEdit: true } : {})
                         })
@@ -7184,12 +7426,14 @@ export const GerenciarPedidosApp = (function () {
                     
                     // ATUALIZAÇÃO DO CACHE LOCAL & UI
                     if (pedido) {
-                        _updatePedidoItemInCache(pedido, index, item.status || 'OK', novaDesc, novoResp, updatedDateForCache, novaQtd, novoVendedor);
+                        _updatePedidoItemInCache(pedido, index, item.status || 'OK', novaDesc, novoResp, updatedDateForCache, novaQtd, novoVendedor, novoOrcamento, novaOrigem);
                         _updateOrderRowStatus(pedido);
                         _broadcastItemStatusChange({
                             pedidoId: finalPedidoId,
                             numeroPedido: finalNumPedido,
-                            orcamento: finalOrcamento,
+                            orcamento: novoOrcamento,
+                            originalOrcamento: currentItemOrc,
+                            origem: novaOrigem,
                             itemCodigo,
                             newStatus: item.status || 'OK',
                             itemIndex: index,
@@ -7208,19 +7452,21 @@ export const GerenciarPedidosApp = (function () {
                     } else if (preItem) {
                         if (resJson.linkedToExistingPedido && (resJson.pedidoId || resJson.numeroPedido)) {
                             _preProducaoItems = _preProducaoItems.filter(pp =>
-                                !(String(pp.orcamento || '').trim() === finalOrcamento && String(pp.sku || pp.codigo || '').trim() === String(itemCodigo || '').trim())
+                                !(String(pp.orcamento || '').trim() === currentItemOrc && String(pp.sku || pp.codigo || '').trim() === String(itemCodigo || '').trim())
                             );
                             const linkedPedido = _allPedidos.find(p =>
                                 String(p.id) === String(resJson.pedidoId) || String(p.numero) === String(resJson.numeroPedido)
                             );
                             if (linkedPedido && resJson.itemIndex !== undefined && resJson.itemIndex !== '') {
-                                _updatePedidoItemInCache(linkedPedido, resJson.itemIndex, item.status || 'OK', novaDesc, novoResp, dateChanged ? novaData : resJson.itemData?.data, novaQtd, novoVendedor);
+                                _updatePedidoItemInCache(linkedPedido, resJson.itemIndex, item.status || 'OK', novaDesc, novoResp, dateChanged ? novaData : resJson.itemData?.data, novaQtd, novoVendedor, novoOrcamento, novaOrigem);
                                 _updateOrderRowStatus(linkedPedido);
                             }
                             _broadcastItemStatusChange({
                                 pedidoId: String(resJson.pedidoId || ''),
                                 numeroPedido: String(resJson.numeroPedido || ''),
-                                orcamento: finalOrcamento,
+                                orcamento: novoOrcamento,
+                                originalOrcamento: currentItemOrc,
+                                origem: novaOrigem,
                                 itemCodigo,
                                 newStatus: item.status || 'OK',
                                 itemIndex: resJson.itemIndex ?? '',
@@ -7231,6 +7477,8 @@ export const GerenciarPedidosApp = (function () {
                                 dataPedido: dateChanged ? novaData : resJson.itemData?.data
                             });
                         } else {
+                            preItem.orcamento = novoOrcamento;
+                            preItem.origem = novaOrigem;
                             preItem.descricaocomplementar = novaDesc;
                             preItem.descricaoPersonalizada = novaDesc;
                             preItem.descricao = novaDesc;
@@ -7241,7 +7489,9 @@ export const GerenciarPedidosApp = (function () {
                             _broadcastItemStatusChange({
                                 pedidoId: '',
                                 numeroPedido: '',
-                                orcamento: finalOrcamento,
+                                orcamento: novoOrcamento,
+                                originalOrcamento: currentItemOrc,
+                                origem: novaOrigem,
                                 itemCodigo,
                                 newStatus: item.status || 'OK',
                                 itemIndex: '',
@@ -7251,7 +7501,7 @@ export const GerenciarPedidosApp = (function () {
                                 vendedor: novoVendedor,
                                 dataPedido: preItem.data
                             });
-                            const domRef = 'PRE_' + finalOrcamento.replace(/[^a-zA-Z0-9_-]/g, '_');
+                            const domRef = 'PRE_' + novoOrcamento.replace(/[^a-zA-Z0-9_-]/g, '_');
                             const lpDescEl = document.getElementById(`lp-desc-${itemCodigo}-${domRef}`);
                             if (lpDescEl) lpDescEl.textContent = novaDesc || baseName;
                         }
@@ -8100,7 +8350,7 @@ export const GerenciarPedidosApp = (function () {
         },
         updateOrderItemStatusRealTime: function(data, isLocalBroadcast = false) {
             if (!data) return;
-            const { pedidoId, numeroPedido, orcamento, itemCodigo, newStatus, itemIndex, newDescription, dataPedido, data: dataField, responsavel, quantidade, vendedor, isPreProd } = data;
+            const { pedidoId, numeroPedido, orcamento, originalOrcamento, itemCodigo, newStatus, itemIndex, newDescription, dataPedido, data: dataField, responsavel, quantidade, vendedor, origem, isPreProd } = data;
             const resolvedDate = dataPedido !== undefined ? dataPedido : dataField;
             console.log(`[GerenciarPedidos] Sincronizando status/data/resp do item ${itemCodigo} (${pedidoId || numeroPedido || ('Orç ' + orcamento)})`);
 
@@ -8113,9 +8363,9 @@ export const GerenciarPedidosApp = (function () {
                 : null;
             
             if (pedido) {
-                _updatePedidoItemInCache(pedido, itemIndex, newStatus, newDescription, responsavel, resolvedDate, quantidade, vendedor);
+                _updatePedidoItemInCache(pedido, itemIndex, newStatus, newDescription, responsavel, resolvedDate, quantidade, vendedor, orcamento, origem);
                 _updateOrderRowStatus(pedido);
-                const linkedOrc = String(orcamento || pedido.orcamento || pedido.orçamento || '').trim();
+                const linkedOrc = String(originalOrcamento || orcamento || pedido.orcamento || pedido.orçamento || '').trim();
                 if (!isPreProd && linkedOrc && itemCodigo) {
                     _preProducaoItems = _preProducaoItems.filter(pp =>
                         !(String(pp.orcamento || '').trim() === linkedOrc && String(pp.sku || pp.codigo || '').trim() === String(itemCodigo).trim())
@@ -8123,14 +8373,17 @@ export const GerenciarPedidosApp = (function () {
                 }
             } else if (orcamento && !pedidoId && !numeroPedido) {
                 const targetOrc = String(orcamento).trim();
+                const lookupPreOrc = String(originalOrcamento || targetOrc).trim();
                 const targetSku = String(itemCodigo || '').trim();
                 if (targetOrc && targetSku) {
                     const existingIdx = _preProducaoItems.findIndex(pp =>
-                        String(pp.orcamento || '').trim() === targetOrc &&
+                        (String(pp.orcamento || '').trim() === lookupPreOrc || String(pp.orcamento || '').trim() === targetOrc) &&
                         String(pp.sku || pp.codigo || '').trim() === targetSku
                     );
                     if (existingIdx >= 0) {
                         const ex = _preProducaoItems[existingIdx];
+                        ex.orcamento = targetOrc;
+                        if (origem !== undefined) ex.origem = origem;
                         if (newStatus !== undefined) ex.status = newStatus;
                         if (newDescription !== undefined) {
                             ex.descricaocomplementar = newDescription;
@@ -8152,7 +8405,8 @@ export const GerenciarPedidosApp = (function () {
                             responsavel: responsavel || '',
                             vendedor: vendedor || '',
                             quantidade: quantidade || 1,
-                            data: resolvedDate || ''
+                            data: resolvedDate || '',
+                            origem: origem || (isEstoqueOrcamento(targetOrc) ? 'Estoque' : 'Orçamento')
                         });
                     }
                 }
@@ -8695,6 +8949,21 @@ window.openEmailDanfeModal = function(baixarPdfUrl, chaveAcesso, linkDanfe, file
     const modal = document.getElementById('email-danfe-modal');
     if (!modal) return;
 
+    const modalTitleEl = document.getElementById('email-danfe-modal-title');
+    if (modalTitleEl) modalTitleEl.innerText = 'Enviar DANFE por E-mail';
+    const tabsBarEl = document.getElementById('email-danfe-tabs-bar');
+    if (tabsBarEl) tabsBarEl.classList.remove('hidden');
+    const attachmentSectionEl = document.getElementById('email-danfe-attachment-section');
+    if (attachmentSectionEl) attachmentSectionEl.classList.remove('hidden');
+    const garantiaControlsEl = document.getElementById('coleta-garantia-controls');
+    if (garantiaControlsEl) garantiaControlsEl.classList.add('hidden');
+    const missingAlertEl = document.getElementById('coleta-missing-fields-alert');
+    if (missingAlertEl) missingAlertEl.classList.add('hidden');
+    const coletaToEl = document.getElementById('email-coleta-to');
+    if (coletaToEl) coletaToEl.classList.remove('border-red-500', 'ring-1', 'ring-red-400', 'bg-red-50/30');
+    const coletaMsgEl = document.getElementById('email-coleta-message');
+    if (coletaMsgEl) coletaMsgEl.classList.remove('border-red-500', 'ring-1', 'ring-red-400');
+
     if (window.toggleDanfeModalTab) window.toggleDanfeModalTab('email');
 
     // Aba 2 (Solicitar Coleta) & Detecção de Serviços
@@ -9058,6 +9327,339 @@ Obrigado!`;
             confirmBtn.disabled = false;
         }
     };
+
+    modal.classList.remove('hidden');
+};
+
+if (!window.copyToClipboard) {
+    window.copyToClipboard = function(elementId) {
+        const el = document.getElementById(elementId);
+        if (el) {
+            el.select();
+            document.execCommand('copy');
+            if (typeof Toastify !== 'undefined') {
+                Toastify({ text: '✅ Texto copiado!', duration: 2000, gravity: 'bottom', position: 'center', style: { background: '#4f46e5', borderRadius: '8px' } }).showToast();
+            }
+        }
+    };
+}
+
+window.openSolicitarColetaModal = function(options = {}) {
+    const modal = document.getElementById('email-danfe-modal');
+    if (!modal) return;
+
+    const modalTitleEl = document.getElementById('email-danfe-modal-title');
+    if (modalTitleEl) modalTitleEl.innerText = 'Solicitar Coleta';
+
+    const tabsBarEl = document.getElementById('email-danfe-tabs-bar');
+    if (tabsBarEl) tabsBarEl.classList.add('hidden');
+
+    const tabEmail = document.getElementById('tab-content-email');
+    if (tabEmail) tabEmail.classList.add('hidden');
+
+    const tabColeta = document.getElementById('tab-content-coleta');
+    if (tabColeta) tabColeta.classList.remove('hidden');
+
+    const attachmentSectionEl = document.getElementById('email-danfe-attachment-section');
+    if (attachmentSectionEl) attachmentSectionEl.classList.add('hidden');
+
+    const garantiaControlsEl = document.getElementById('coleta-garantia-controls');
+    if (garantiaControlsEl) garantiaControlsEl.classList.remove('hidden');
+
+    const emailBtnText = document.getElementById('email-btn-text');
+    if (emailBtnText) emailBtnText.innerText = 'Solicitar Coleta';
+
+    const toInput = document.getElementById('email-coleta-to');
+    const subjectInput = document.getElementById('email-coleta-subject');
+    const msgTextarea = document.getElementById('email-coleta-message');
+    const direcaoSelect = document.getElementById('coleta-garantia-direcao');
+    const freteContaSelect = document.getElementById('coleta-garantia-frete-conta');
+    const missingAlertEl = document.getElementById('coleta-missing-fields-alert');
+    const missingListEl = document.getElementById('coleta-missing-fields-list');
+
+    const isValidDoc = (val) => {
+        const digits = String(val || '').replace(/\D/g, '');
+        return digits.length === 11 || digits.length === 14;
+    };
+    const sanitizeTextField = (val) => {
+        const s = String(val || '').trim();
+        if (!s || s === '-' || s.toLowerCase() === 'sistema') return '';
+        return s;
+    };
+
+    const state = {
+        codigoSatg: String(options.codigoSatg || '').trim(),
+        nomeCliente: sanitizeTextField(options.cliente),
+        cnpj: isValidDoc(options.cnpj) ? String(options.cnpj).trim() : '',
+        enderecoStr: sanitizeTextField(options.enderecoStr),
+        cidadeUf: sanitizeTextField(options.cidadeUf),
+        cep: sanitizeTextField(options.cep),
+        volumes: String(options.volumes || '').trim(),
+        pesoTotal: String(options.pesoTotal || '').trim(),
+        dimensoes: String(options.dimensoes || '32 cm x 68 cm x 15 cm').trim() || '32 cm x 68 cm x 15 cm',
+        notaFiscal: String(options.notaFiscal || '').trim(),
+        userEditedSubject: false,
+        userEditedMsg: false
+    };
+
+    const rawFrete = (options.freteConta !== undefined && options.freteConta !== null) ? String(options.freteConta).trim() : '';
+    const initialFrete = ['0', '1', '2'].includes(rawFrete) ? rawFrete : '0';
+    if (freteContaSelect) freteContaSelect.value = initialFrete;
+    if (direcaoSelect) direcaoSelect.value = initialFrete === '0' ? 'envio' : 'reversa';
+
+    if (toInput) toInput.value = String(options.transportadoraEmail || '').trim();
+
+    const getSaudacao = () => {
+        const hour = new Date().getHours();
+        if (hour >= 12 && hour < 18) return 'Boa tarde';
+        if (hour >= 18) return 'Boa noite';
+        return 'Bom dia';
+    };
+
+    const formatCnpjDisplay = (val) => {
+        const clean = String(val || '').replace(/\D/g, '');
+        if (clean.length === 14) {
+            return clean.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+        }
+        if (clean.length === 11) {
+            return clean.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+        }
+        return '';
+    };
+
+    const updateMissingFieldsUI = () => {
+        const missing = [];
+        const missingEmail = !toInput || !toInput.value.trim();
+        if (missingEmail) missing.push('E-mail da Transportadora');
+
+        const msgVal = msgTextarea ? msgTextarea.value : '';
+        const checkBodyFromState = !state.userEditedMsg || msgVal.includes('[DADO FALTANDO]');
+        let missingBody = false;
+
+        if (checkBodyFromState) {
+            if (!state.nomeCliente) { missing.push('Razão Social'); missingBody = true; }
+            if (!isValidDoc(state.cnpj)) { missing.push('CNPJ/CPF'); missingBody = true; }
+            if (!state.enderecoStr) { missing.push('Endereço'); missingBody = true; }
+            if (!state.cidadeUf) { missing.push('Cidade/UF'); missingBody = true; }
+            if (!state.cep) { missing.push('CEP'); missingBody = true; }
+            if (!state.volumes || Number(state.volumes) <= 0) { missing.push('Volumes'); missingBody = true; }
+            if (!state.pesoTotal || parseFloat(String(state.pesoTotal).replace(',', '.')) <= 0) { missing.push('Peso Total'); missingBody = true; }
+        }
+
+        if (toInput) {
+            toInput.classList.toggle('border-red-500', missingEmail);
+            toInput.classList.toggle('ring-1', missingEmail);
+            toInput.classList.toggle('ring-red-400', missingEmail);
+            toInput.classList.toggle('bg-red-50/30', missingEmail);
+        }
+        if (msgTextarea) {
+            msgTextarea.classList.toggle('border-red-500', missingBody);
+            msgTextarea.classList.toggle('ring-1', missingBody);
+            msgTextarea.classList.toggle('ring-red-400', missingBody);
+        }
+        if (missingAlertEl && missingListEl) {
+            if (missing.length > 0) {
+                missingListEl.innerHTML = missing
+                    .map(f => `<span class="inline-flex items-center px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 font-bold">${f}</span>`)
+                    .join('');
+                missingAlertEl.classList.remove('hidden');
+            } else {
+                missingListEl.innerHTML = '';
+                missingAlertEl.classList.add('hidden');
+            }
+        }
+    };
+
+    const buildSubjectAndMessage = (forceUpdate = false) => {
+        const direcao = direcaoSelect ? direcaoSelect.value : 'reversa';
+        const freteCode = freteContaSelect ? freteContaSelect.value : initialFrete;
+        const nomeCli = state.nomeCliente || '[DADO FALTANDO]';
+        const cnpjCli = formatCnpjDisplay(state.cnpj) || '[DADO FALTANDO]';
+        const endCli = state.enderecoStr || '[DADO FALTANDO]';
+        const cidCli = state.cidadeUf || '[DADO FALTANDO]';
+        const cepCli = state.cep || '[DADO FALTANDO]';
+        const volStr = (state.volumes && Number(state.volumes) > 0) ? state.volumes : '[DADO FALTANDO]';
+        const pesoNum = parseFloat(String(state.pesoTotal || '0').replace(',', '.'));
+        const pesoStr = (!isNaN(pesoNum) && pesoNum > 0) ? `${state.pesoTotal} kg` : '[DADO FALTANDO]';
+        const isReversa = direcao === 'reversa';
+
+        let modalidadeTexto = 'FOB';
+        let remetenteHeader = 'REMETENTE (Local de Coleta):';
+        let destinatarioHeader = 'DESTINATÁRIO / ENTREGA:';
+
+        if (freteCode === '0') {
+            const pagador = isReversa ? nomeCli : 'Marksell';
+            modalidadeTexto = `CIF (Pago pelo Remetente - ${pagador})`;
+            remetenteHeader = 'REMETENTE (Local de Coleta - PAGO PELO REMETENTE):';
+        } else if (freteCode === '1') {
+            const pagador = isReversa ? 'Marksell' : nomeCli;
+            modalidadeTexto = `FOB (Pago pelo Destinatário - ${pagador})`;
+            destinatarioHeader = 'DESTINATÁRIO / ENTREGA (PAGO PELO DESTINATÁRIO):';
+        } else {
+            modalidadeTexto = 'Terceiros';
+        }
+
+        const refLabel = state.codigoSatg ? state.codigoSatg : 'Garantia';
+        const nfLine = (state.notaFiscal && state.notaFiscal !== '-') ? `\nNota Fiscal: ${state.notaFiscal}` : '';
+
+        const remetenteBlock = isReversa
+            ? `${remetenteHeader}
+Razão Social: ${nomeCli}
+CNPJ/CPF: ${cnpjCli}
+Endereço: ${endCli}
+Cidade/UF: ${cidCli}
+CEP: ${cepCli}`
+            : `${remetenteHeader}
+Razão Social: Marksell
+CNPJ: 21.331.638/0001-85
+Endereço: Rua João Dias Ribeiro, 409 - Térreo, Sala 01, Polo Industrial
+Cidade/UF: Itapevi - SP
+CEP: 06693-810`;
+
+        const destinatarioBlock = isReversa
+            ? `${destinatarioHeader}
+Razão Social: Marksell
+CNPJ: 21.331.638/0001-85
+Endereço: Rua João Dias Ribeiro, 409 - Térreo, Sala 01, Polo Industrial
+Cidade/UF: Itapevi - SP
+CEP: 06693-810`
+            : `${destinatarioHeader}
+Razão Social: ${nomeCli}
+CNPJ/CPF: ${cnpjCli}
+Endereço: ${endCli}
+Cidade/UF: ${cidCli}
+CEP: ${cepCli}`;
+
+        const subjectText = 'Agendamento de coleta - Marksell';
+
+        const bodyText = `${getSaudacao()}, tudo bem?
+
+Gostaria de agendar uma coleta conforme as informações abaixo:
+
+${remetenteBlock}
+
+${destinatarioBlock}
+
+DADOS DA CARGA E FRETE:
+Referência: ${refLabel}${nfLine}
+Modalidade de Frete: ${modalidadeTexto}
+Volumes: ${volStr}
+Dimensões (L x C x A): ${state.dimensoes}
+Peso Total: ${pesoStr}
+
+Ficamos no aguardo da confirmação.
+Obrigado!`;
+
+        if (subjectInput && (forceUpdate || !state.userEditedSubject)) {
+            subjectInput.value = subjectText;
+        }
+        if (msgTextarea && (forceUpdate || !state.userEditedMsg)) {
+            msgTextarea.value = bodyText;
+        }
+        updateMissingFieldsUI();
+    };
+
+    if (toInput) {
+        toInput.oninput = () => updateMissingFieldsUI();
+    }
+    if (subjectInput) {
+        subjectInput.oninput = () => { state.userEditedSubject = true; };
+    }
+    if (msgTextarea) {
+        msgTextarea.oninput = () => {
+            state.userEditedMsg = true;
+            updateMissingFieldsUI();
+        };
+    }
+    if (direcaoSelect) {
+        direcaoSelect.onchange = () => buildSubjectAndMessage(true);
+    }
+    if (freteContaSelect) {
+        freteContaSelect.onchange = () => {
+            if (direcaoSelect) {
+                if (freteContaSelect.value === '0') direcaoSelect.value = 'envio';
+                else if (freteContaSelect.value === '1') direcaoSelect.value = 'reversa';
+            }
+            buildSubjectAndMessage(true);
+        };
+    }
+
+    buildSubjectAndMessage(true);
+
+    // Completa endereço/CEP/CNPJ via Bling se estiver faltando
+    const cleanCnpj = state.cnpj.replace(/\D/g, '');
+    if (cleanCnpj && (!state.enderecoStr || !state.cep) && API_URLS && API_URLS.ORDERS_BLING) {
+        fetch(`${API_URLS.ORDERS_BLING}/contatos?numeroDocumento=${cleanCnpj}`)
+            .then(rc => rc.ok ? rc.json() : null)
+            .then(dataC => {
+                if (!dataC || !dataC.data || dataC.data.length === 0) return;
+                const contatoId = dataC.data[0].id;
+                return fetch(`${API_URLS.ORDERS_BLING}/contatos/${contatoId}`)
+                    .then(rId => rId.ok ? rId.json() : null)
+                    .then(detalhesC => {
+                        const c = detalhesC?.data || {};
+                        const e = (c.endereco && c.endereco.geral) ? c.endereco.geral : (c.enderecoGeral || {});
+                        const endStr = `${e.endereco || ''}${e.numero ? ', ' + e.numero : ''}${e.complemento ? ' - ' + e.complemento : ''}${e.bairro ? ' - ' + e.bairro : ''}`.trim();
+                        const cid = `${e.municipio || ''}${e.uf ? ' - ' + e.uf : ''}`.trim();
+                        if (!state.enderecoStr && endStr) state.enderecoStr = endStr;
+                        if (!state.cidadeUf && cid) state.cidadeUf = cid;
+                        if (!state.cep && e.cep) state.cep = e.cep;
+                        if (!state.nomeCliente && c.nome) state.nomeCliente = c.nome;
+                        buildSubjectAndMessage(false);
+                    });
+            })
+            .catch(err => console.warn('[Coleta SAT-G] Falha ao buscar contato no Bling:', err));
+    }
+
+    const confirmBtn = document.getElementById('email-danfe-confirm-btn');
+    if (confirmBtn) {
+        confirmBtn.onclick = async function() {
+            const toEmail = toInput ? toInput.value.trim() : '';
+            const subject = subjectInput ? subjectInput.value.trim() : '';
+            const message = msgTextarea ? msgTextarea.value.trim() : '';
+
+            if (!toEmail) {
+                alert('Por favor, informe ao menos um e-mail de destino.');
+                return;
+            }
+
+            const spinner = document.getElementById('email-danfe-spinner');
+            if (spinner) spinner.classList.remove('hidden');
+            confirmBtn.disabled = true;
+
+            try {
+                const res = await fetch(`${API_URLS.WEBHOOK_LAUNCH}/proxy-email-danfe`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        semAnexo: true,
+                        toEmail: toEmail,
+                        subject: subject,
+                        text: message
+                    })
+                });
+
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Erro ao enviar e-mail.');
+
+                if (typeof Toastify !== 'undefined') {
+                    Toastify({
+                        text: '✅ Solicitação de coleta enviada com sucesso!',
+                        duration: 3000,
+                        gravity: 'top',
+                        position: 'center',
+                        style: { background: '#10b981' }
+                    }).showToast();
+                }
+                modal.classList.add('hidden');
+            } catch (err) {
+                alert(err.message);
+            } finally {
+                if (spinner) spinner.classList.add('hidden');
+                confirmBtn.disabled = false;
+            }
+        };
+    }
 
     modal.classList.remove('hidden');
 };

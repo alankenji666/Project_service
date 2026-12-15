@@ -1184,7 +1184,7 @@ app.get('/proxy-pdf', async (req, res, next) => {
 // Rota para Envio de DANFE por E-mail (Gmail + Nodemailer)
 app.post('/proxy-email-danfe', async (req, res, next) => {
     try {
-        const { chaveAcesso, linkDanfe, toEmail, subject, text, filename } = req.body;
+        const { chaveAcesso, linkDanfe, toEmail, subject, text, filename, semAnexo } = req.body;
         
         if (!toEmail) {
             const error = new Error('O e-mail do destinatário (toEmail) é obrigatório.');
@@ -1192,7 +1192,8 @@ app.post('/proxy-email-danfe', async (req, res, next) => {
             throw error;
         }
 
-        if (!chaveAcesso && !linkDanfe) {
+        const skipAttachment = Boolean(semAnexo);
+        if (!skipAttachment && !chaveAcesso && !linkDanfe) {
             const error = new Error('É necessário informar a chaveAcesso ou o linkDanfe para anexar o PDF.');
             error.statusCode = 400;
             throw error;
@@ -1201,7 +1202,8 @@ app.post('/proxy-email-danfe', async (req, res, next) => {
         let pdfBuffer;
         const safeFilename = filename ? filename.replace(/[^a-zA-Z0-9.\-_ ]/g, '') : 'DANFE.pdf';
 
-        // Passo 1: Baixar o PDF
+        // Passo 1: Baixar o PDF apenas quando houver anexo
+        if (!skipAttachment) {
         if (chaveAcesso) {
             try {
                 pdfBuffer = await _fetchBlingNfeDocumento(chaveAcesso, 'pdf');
@@ -1221,6 +1223,8 @@ app.post('/proxy-email-danfe', async (req, res, next) => {
                 timeout: 20000
             });
             pdfBuffer = Buffer.from(response.data, 'binary');
+        }
+
         }
 
         // Passo 2: Enviar E-mail usando Nodemailer
@@ -1248,6 +1252,7 @@ app.post('/proxy-email-danfe', async (req, res, next) => {
             ]
         };
 
+        if (!pdfBuffer) delete mailOptions.attachments;
         const info = await transporter.sendMail(mailOptions);
         console.log('E-mail enviado com sucesso:', info.messageId);
 

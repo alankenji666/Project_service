@@ -198,11 +198,12 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
             let {
                 pedidoId, itemCodigo, newStatus, itemIndex,
                 newDescription, responsavel, numeroPedido, quantidade,
-                origem, orcamento, vendedor, dataPedido, isManualPreProd, isDateEdit, cliente
+                origem, orcamento, originalOrcamento, vendedor, dataPedido, isManualPreProd, isDateEdit, cliente
             } = req.body;
 
             let idParaPlanilha = String(numeroPedido || pedidoId || '').trim();
             let finalOrcamento = String(orcamento || '').trim();
+            const origOrcamento = String(originalOrcamento || '').trim();
             const skuStr = String(itemCodigo || '').trim();
 
             if (!idParaPlanilha && (!finalOrcamento || !skuStr)) {
@@ -302,18 +303,19 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
             }
 
             // 2. Procurar linha existente por orcamento + sku (pre-producao ou verificacao de duplicidade)
-            if (foundIdx === -1 && finalOrcamento && finalOrcamento !== '0' && skuStr && cols.hOrc !== -1 && cols.hSku !== -1) {
+            const lookupOrcamento = origOrcamento || finalOrcamento;
+            if (foundIdx === -1 && lookupOrcamento && lookupOrcamento !== '0' && skuStr && cols.hOrc !== -1 && cols.hSku !== -1) {
                 for (let i = 1; i < pRows.length; i++) {
                     const rowOrc = String(pRows[i][cols.hOrc] || '').trim();
                     const rowSku = String(pRows[i][cols.hSku] || '').trim();
                     const rowPid = cols.hId !== -1 ? String(pRows[i][cols.hId] || '').trim() : '';
-                    if (rowOrc === finalOrcamento && rowSku === skuStr) {
+                    if (rowOrc === lookupOrcamento && rowSku === skuStr) {
                         if (isManualPreProd) {
                             const existingSt = cols.hSt !== -1 ? (pRows[i][cols.hSt] || 'EM PRODUÇÃO') : 'EM PRODUÇÃO';
                             const existingPidInfo = rowPid ? ` (Pedido #${rowPid})` : '';
                             return res.status(409).send({
                                 status: 'duplicate',
-                                message: `O item ${skuStr} já está na Linha de Produção para o orçamento ${finalOrcamento}${existingPidInfo} (Status: "${existingSt}").`
+                                message: `O item ${skuStr} já está na Linha de Produção para o orçamento ${lookupOrcamento}${existingPidInfo} (Status: "${existingSt}").`
                             });
                         }
                         if (!rowPid || (idParaPlanilha && (rowPid === String(pedidoId || '').trim() || rowPid === String(numeroPedido || '').trim() || rowPid === idParaPlanilha))) {
@@ -459,6 +461,7 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                 pedidoId: pedidoId || '',
                 numeroPedido: numeroPedido || idParaPlanilha || '',
                 orcamento: (finalOrcamento && finalOrcamento !== '0') ? finalOrcamento : '',
+                originalOrcamento: origOrcamento,
                 itemCodigo: skuStr,
                 newStatus: finalStatus,
                 newDescription: finalDesc,

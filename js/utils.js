@@ -233,3 +233,89 @@ export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazo
         isAtrasado
     };
 }
+
+/**
+ * Extrai o peso unitário (em kg) de um objeto de produto do catálogo.
+ * @param {object|null|undefined} prod Objeto do produto.
+ * @returns {number} Peso em kg (>= 0).
+ */
+export function getProductUnitWeight(prod) {
+    if (!prod || typeof prod !== 'object') return 0;
+    const rawCandidates = [
+        prod.pesoBruto,
+        prod.peso_bruto,
+        prod.metricas && prod.metricas.peso_bruto,
+        prod.pesoLiquido,
+        prod.peso_liquido,
+        prod.metricas && prod.metricas.peso_liquido,
+        prod.peso
+    ];
+    for (const raw of rawCandidates) {
+        if (raw === null || raw === undefined || raw === '') continue;
+        const num = typeof raw === 'number'
+            ? raw
+            : parseFloat(String(raw).replace(/\s/g, '').replace(',', '.'));
+        if (!isNaN(num) && num > 0) return num;
+    }
+    return 0;
+}
+
+/**
+ * Formata um peso em kg no padrão pt-BR (ex: "125,00 kg" ou "0,125 kg").
+ * @param {number} kg Valor em quilogramas.
+ * @returns {string}
+ */
+export function formatWeightKg(kg) {
+    const val = Number(kg);
+    if (!isFinite(val) || val <= 0) return '0,00 kg';
+    const hasThirdDecimal = Math.round(val * 1000) % 10 !== 0;
+    return `${val.toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: hasThirdDecimal ? 3 : 2
+    })} kg`;
+}
+
+/**
+ * Identifica se um item pertence à linha de Estoque (pela origem ou orçamento no formato E00001).
+ * @param {string} orcamento Código do orçamento.
+ * @param {string} [origem=''] Origem salva no item.
+ * @returns {boolean}
+ */
+export function isEstoqueOrcamento(orcamento, origem = '') {
+    if (String(origem || '').trim().toUpperCase() === 'ESTOQUE') return true;
+    return /^E\d+$/i.test(String(orcamento || '').trim());
+}
+
+/**
+ * Gera o próximo código sequencial de orçamento para Estoque no formato E00001..E99999.
+ * @param {Array<Array<object>>} collections Listas de pedidos/itens existentes.
+ * @returns {string}
+ */
+export function getNextEstoqueOrcamento(collections = []) {
+    let maxNum = 0;
+    const inspectOrc = (raw) => {
+        const match = String(raw || '').trim().match(/^E(\d+)$/i);
+        if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxNum) maxNum = num;
+        }
+    };
+
+    if (Array.isArray(collections)) {
+        collections.forEach(list => {
+            if (!Array.isArray(list)) return;
+            list.forEach(item => {
+                if (!item || typeof item !== 'object') return;
+                inspectOrc(item.orcamento ?? item['orçamento'] ?? '');
+                if (item.detalhesProducao && typeof item.detalhesProducao === 'object') {
+                    Object.values(item.detalhesProducao).forEach(det => {
+                        if (det && det.orcamento) inspectOrc(det.orcamento);
+                    });
+                }
+            });
+        });
+    }
+
+    const next = Math.min(maxNum + 1, 99999);
+    return `E${String(next).padStart(5, '0')}`;
+}
