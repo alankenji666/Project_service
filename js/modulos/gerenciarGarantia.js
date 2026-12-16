@@ -1,4 +1,4 @@
-import { API_URLS } from '../apiConfig.js?v=22';
+import { API_URLS } from '../apiConfig.js?v=23';
 
 export const GerenciarGarantiaApp = (function () {
     // Referências do DOM - Visualizações
@@ -1507,7 +1507,7 @@ export const GerenciarGarantiaApp = (function () {
         // Fechar dropdowns customizados ao clicar fora
         document.addEventListener('click', (e) => {
             if (!e.target.closest('[data-dropdown-container]')) {
-                document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden)').forEach(m => m.classList.add('hidden'));
+                document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => m.classList.add('hidden'));
             }
             if (_modalSatgPrintDropdownMenu && !e.target.closest('#modal-satg-print-dropdown-container')) {
                 _modalSatgPrintDropdownMenu.classList.add('hidden');
@@ -1602,6 +1602,10 @@ export const GerenciarGarantiaApp = (function () {
         }
         if (_btnSalvarObsSatg) {
             _btnSalvarObsSatg.onclick = () => {
+                if (_currentActiveSatgReq && _currentActiveSatgReq._isCloneDraft) {
+                    _saveClonedSatgDraft(_currentActiveSatgReq);
+                    return;
+                }
                 const req = _satgData.find(d => d.rowIndex === _currentSatgRowIndex);
                 if (req && (req.idPedido || req.pedidoGerado || String(req.status || '').toUpperCase().includes('QUALIDADE'))) {
                     _updateSatgStatus(null);
@@ -4316,6 +4320,19 @@ export const GerenciarGarantiaApp = (function () {
                         </button>` 
                         : ''
                     }
+                    <div class="relative inline-block text-left" data-dropdown-container>
+                        <button type="button" class="btn-satg-more-actions inline-flex items-center justify-center w-7 h-7 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 border border-transparent hover:border-gray-200 transition-colors" title="Mais opções">
+                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path>
+                            </svg>
+                        </button>
+                        <div class="satg-more-actions-menu hidden absolute right-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden py-1 text-left">
+                            <button type="button" class="btn-clonar-satg w-full text-left px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-purple-50 hover:text-purple-700 transition-colors flex items-center gap-2">
+                                <svg class="w-3.5 h-3.5 text-purple-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                                Clonar SAT
+                            </button>
+                        </div>
+                    </div>
                 </td>
             `;
 
@@ -4326,7 +4343,7 @@ export const GerenciarGarantiaApp = (function () {
                 garBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     const isOpening = garMenu.classList.contains('hidden');
-                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden)').forEach(m => {
+                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => {
                         if (m !== garMenu) m.classList.add('hidden');
                     });
                     if (isOpening) {
@@ -4410,7 +4427,7 @@ export const GerenciarGarantiaApp = (function () {
             if (pedBtn && pedMenu && (req.idPedido || isNaoQualidade)) {
                 pedBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden)').forEach(m => {
+                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => {
                         if (m !== pedMenu) m.classList.add('hidden');
                     });
                     pedMenu.classList.toggle('hidden');
@@ -4486,7 +4503,7 @@ export const GerenciarGarantiaApp = (function () {
             if (retBtn && retMenu) {
                 retBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden)').forEach(m => {
+                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => {
                         if (m !== retMenu) m.classList.add('hidden');
                     });
                     retMenu.classList.toggle('hidden');
@@ -4561,7 +4578,7 @@ export const GerenciarGarantiaApp = (function () {
             if (servicoMoBtn && servicoMoMenu) {
                 servicoMoBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden)').forEach(m => {
+                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => {
                         if (m !== servicoMoMenu) m.classList.add('hidden');
                     });
                     servicoMoMenu.classList.toggle('hidden');
@@ -4695,6 +4712,42 @@ export const GerenciarGarantiaApp = (function () {
                 btnVerPedido.onclick = () => _openEditPedidoForm(req.idPedido);
             }
 
+            const moreBtn = tr.querySelector('.btn-satg-more-actions');
+            const moreMenu = tr.querySelector('.satg-more-actions-menu');
+            if (moreBtn && moreMenu) {
+                moreBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const isOpening = moreMenu.classList.contains('hidden');
+                    document.querySelectorAll('.satg-custom-dropdown-menu:not(.hidden), .pedido-custom-dropdown-menu:not(.hidden), .retorno-custom-dropdown-menu:not(.hidden), .servico-mo-custom-dropdown-menu:not(.hidden), .satg-more-actions-menu:not(.hidden)').forEach(m => {
+                        if (m !== moreMenu) m.classList.add('hidden');
+                    });
+                    if (isOpening) {
+                        const tableWrapper = moreBtn.closest('.overflow-x-auto') || document.body;
+                        const btnRect = moreBtn.getBoundingClientRect();
+                        const wrapRect = tableWrapper.getBoundingClientRect();
+                        const bottomLimit = Math.min(wrapRect.bottom, window.innerHeight);
+                        if (bottomLimit - btnRect.bottom < 120 && btnRect.top - wrapRect.top > 120) {
+                            moreMenu.classList.remove('mt-1.5');
+                            moreMenu.classList.add('mb-1.5', 'bottom-full');
+                        } else {
+                            moreMenu.classList.remove('mb-1.5', 'bottom-full');
+                            moreMenu.classList.add('mt-1.5');
+                        }
+                        moreMenu.classList.remove('hidden');
+                    } else {
+                        moreMenu.classList.add('hidden');
+                    }
+                });
+                const cloneBtn = moreMenu.querySelector('.btn-clonar-satg');
+                if (cloneBtn) {
+                    cloneBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        moreMenu.classList.add('hidden');
+                        _openCloneSatgModal(req);
+                    });
+                }
+            }
+
             const chkFinalizado = tr.querySelector('.satg-finalizado-checkbox');
             if (chkFinalizado) {
                 chkFinalizado.addEventListener('change', async (e) => {
@@ -4813,16 +4866,30 @@ export const GerenciarGarantiaApp = (function () {
                 });
             }
 
-            _currentSatgRowIndex = req.rowIndex;
+            const isCloneDraft = Boolean(req && req._isCloneDraft);
+            if (isCloneDraft) isReadOnly = false;
+
+            _currentSatgRowIndex = isCloneDraft ? null : req.rowIndex;
             _currentActiveSatgReq = req;
-            
+
             const titleTextEl = document.getElementById('satg-modal-title-text');
             if (titleTextEl) {
-                titleTextEl.innerText = isReadOnly ? 'Visualizar Solicitação' : 'Avaliar Solicitação';
+                titleTextEl.innerText = isCloneDraft ? 'Clonar Solicitação' : (isReadOnly ? 'Visualizar Solicitação' : 'Avaliar Solicitação');
             }
 
             const elCodigo = document.getElementById('satg-modal-codigo');
-            if (elCodigo) elCodigo.innerText = req.codigo || '-';
+            if (elCodigo) elCodigo.innerText = isCloneDraft ? 'NOVA (gerada ao salvar)' : (req.codigo || '-');
+
+            const cloneBanner = document.getElementById('satg-clone-draft-banner');
+            const cloneSourceInfo = document.getElementById('satg-clone-source-info');
+            if (cloneBanner) {
+                cloneBanner.classList.toggle('hidden', !isCloneDraft);
+                if (isCloneDraft && cloneSourceInfo) {
+                    const origCod = req._clonedFromCodigo || 'SAT-G';
+                    const orcInfo = req._clonedFromIdPedido ? ' • Ao salvar, você poderá optar por clonar também o orçamento vinculado' : '';
+                    cloneSourceInfo.innerText = `Copiada de ${origCod} • Data: ${req.data || 'Atual'} • Status inicial: EM ANALISE${orcInfo}`;
+                }
+            }
 
         function _openCustomPrompt(title, initialValue, callback, type = null) {
             const modal = document.getElementById('modal-generic-edit');
@@ -4929,6 +4996,15 @@ export const GerenciarGarantiaApp = (function () {
                 
                 _openCustomPrompt(labelText, currentValue || '', async (newValue) => {
                     if (newValue !== null && newValue.trim() !== (currentValue || '').trim()) {
+                        if (isCloneDraft) {
+                            req[key] = newValue;
+                            const obsDraftEl = document.getElementById('satg-modal-observacao');
+                            const acaoDraftEl = document.getElementById('satg-modal-acao-pecas');
+                            if (obsDraftEl) req.observacao = obsDraftEl.value;
+                            if (acaoDraftEl) req.acaoPecas = acaoDraftEl.value;
+                            _openSatgModal(req);
+                            return;
+                        }
                         el.innerText = 'Salvando...';
                         try {
                             const res = await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
@@ -4996,6 +5072,10 @@ export const GerenciarGarantiaApp = (function () {
                 respSelect.classList.add('cursor-pointer');
                 respSelect.onchange = async () => {
                     const novoRespId = respSelect.value;
+                    if (isCloneDraft) {
+                        req.responsavel = novoRespId;
+                        return;
+                    }
                     try {
                         respSelect.disabled = true;
                         const nomeExibicao = _getUsuarioNome(novoRespId);
@@ -5076,6 +5156,10 @@ export const GerenciarGarantiaApp = (function () {
                 revendaSelect.classList.add('cursor-pointer');
                 revendaSelect.onchange = async () => {
                     const newValue = revendaSelect.value;
+                    if (isCloneDraft) {
+                        req.revenda = newValue;
+                        return;
+                    }
                     try {
                         const res = await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
                             method: 'POST',
@@ -5130,6 +5214,10 @@ export const GerenciarGarantiaApp = (function () {
                 tipoSelect.classList.add('cursor-pointer');
                 tipoSelect.onchange = async () => {
                     const newValue = tipoSelect.value;
+                    if (isCloneDraft) {
+                        req.tipoEquipamento = newValue;
+                        return;
+                    }
                     try {
                         const res = await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
                             method: 'POST',
@@ -5170,6 +5258,10 @@ export const GerenciarGarantiaApp = (function () {
                 operacaoSelect.classList.add('cursor-pointer');
                 operacaoSelect.onchange = async () => {
                     const newValue = operacaoSelect.value;
+                    if (isCloneDraft) {
+                        req.emOperacao = newValue;
+                        return;
+                    }
                     try {
                         const res = await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
                             method: 'POST',
@@ -5299,24 +5391,52 @@ export const GerenciarGarantiaApp = (function () {
             }
         }
         
+        const printDropdownContainer = document.getElementById('modal-satg-print-dropdown-container');
         const downloadBtn = document.getElementById('modal-satg-download-btn');
         const btnRecusar = document.getElementById('btn-recusar-satg');
         const btnSalvar = document.getElementById('btn-salvar-obs-satg');
         const btnAprovar = document.getElementById('btn-aprovar-pedido-satg');
         const btnFecharViewOnly = document.getElementById('btn-fechar-satg-viewonly');
         const badgeSemOrcamento = document.getElementById('badge-satg-sem-orcamento');
-        const pedidoLigado = req.idPedido || req.pedidoGerado;
+        const pedidoLigado = isCloneDraft ? '' : (req.idPedido || req.pedidoGerado);
 
         if (btnFecharViewOnly) {
             btnFecharViewOnly.onclick = _closeSatgModal;
         }
 
-        if (isReadOnly) {
+        if (isCloneDraft) {
+            if (printDropdownContainer) printDropdownContainer.classList.add('hidden');
+            if (downloadBtn) downloadBtn.classList.add('hidden');
+            if (btnRecusar) btnRecusar.classList.add('hidden');
+            if (btnAprovar) btnAprovar.classList.add('hidden');
+            if (badgeSemOrcamento) {
+                badgeSemOrcamento.classList.add('hidden');
+                badgeSemOrcamento.classList.remove('inline-flex');
+            }
+            const btnVerPedido = _btnVerPedidoSatg || document.getElementById('btn-ver-pedido-satg');
+            if (btnVerPedido) {
+                btnVerPedido.classList.add('hidden');
+                btnVerPedido.classList.remove('flex');
+            }
+            if (btnFecharViewOnly) {
+                btnFecharViewOnly.innerText = 'Cancelar';
+                btnFecharViewOnly.classList.remove('hidden');
+            }
+            if (btnSalvar) {
+                btnSalvar.classList.remove('hidden');
+                btnSalvar.innerText = 'Salvar SAT';
+                btnSalvar.className = 'px-5 py-2 text-white font-bold bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors shadow-md';
+            }
+        } else if (isReadOnly) {
+            if (printDropdownContainer) printDropdownContainer.classList.remove('hidden');
             if (downloadBtn) downloadBtn.classList.add('hidden');
             if (btnRecusar) btnRecusar.classList.add('hidden');
             if (btnSalvar) btnSalvar.classList.add('hidden');
             if (btnAprovar) btnAprovar.classList.add('hidden');
-            if (btnFecharViewOnly) btnFecharViewOnly.classList.remove('hidden');
+            if (btnFecharViewOnly) {
+                btnFecharViewOnly.innerText = 'Fechar';
+                btnFecharViewOnly.classList.remove('hidden');
+            }
 
             const btnVerPedido = _btnVerPedidoSatg || document.getElementById('btn-ver-pedido-satg');
             if (pedidoLigado) {
@@ -5340,10 +5460,18 @@ export const GerenciarGarantiaApp = (function () {
                 }
             }
         } else {
+            if (printDropdownContainer) printDropdownContainer.classList.remove('hidden');
             if (downloadBtn) downloadBtn.classList.remove('hidden');
             if (btnRecusar) btnRecusar.classList.remove('hidden');
-            if (btnSalvar) btnSalvar.classList.remove('hidden');
-            if (btnFecharViewOnly) btnFecharViewOnly.classList.add('hidden');
+            if (btnSalvar) {
+                btnSalvar.classList.remove('hidden');
+                btnSalvar.innerText = 'Salvar Avaliação';
+                btnSalvar.className = 'px-4 py-2 text-gray-700 font-semibold bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors shadow-sm';
+            }
+            if (btnFecharViewOnly) {
+                btnFecharViewOnly.innerText = 'Fechar';
+                btnFecharViewOnly.classList.add('hidden');
+            }
             if (badgeSemOrcamento) {
                 badgeSemOrcamento.classList.add('hidden');
                 badgeSemOrcamento.classList.remove('inline-flex');
@@ -6592,6 +6720,267 @@ export const GerenciarGarantiaApp = (function () {
         }
     }
 
+    function _openCloneSatgModal(sourceReq) {
+        if (!sourceReq) return;
+        const now = new Date();
+        const dataAtualBr = `${now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        const draftReq = {
+            ...sourceReq,
+            rowIndex: null,
+            codigo: '',
+            data: dataAtualBr,
+            status: 'EM ANALISE',
+            retornoItem: 'EM ANALISE',
+            idRetornoItem: '',
+            servicoMO: '',
+            idServicoMO: '',
+            idPedido: '',
+            pedidoGerado: '',
+            finalizado: '',
+            fotos: '',
+            _isCloneDraft: true,
+            _clonedFromCodigo: sourceReq.codigo || '',
+            _clonedFromIdPedido: sourceReq.idPedido || sourceReq.pedidoGerado || ''
+        };
+        _openSatgModal(draftReq, false);
+    }
+
+    async function _cloneLinkedOrcamentoForSatg(sourcePedidoId, novoSatgCodigo, newSatgRowIndex, draftSatg) {
+        let sourcePedido = _findPedidoVinculado(sourcePedidoId);
+        if (!sourcePedido || _itensDetalhadoGarantiaData.length === 0) {
+            const [pedRes, detRes] = await Promise.all([
+                !sourcePedido ? fetch(API_URLS.GARANTIA_PEDIDO) : Promise.resolve(null),
+                _itensDetalhadoGarantiaData.length === 0 ? fetch(API_URLS.GARANTIA_ITENS_DETALHE).catch(() => ({ ok: false })) : Promise.resolve(null)
+            ]);
+            if (pedRes && pedRes.ok) {
+                const pedData = await pedRes.json();
+                const pData = Array.isArray(pedData) ? pedData : (pedData.data || []);
+                pData.reverse();
+                _pedidosGarantiaData = pData;
+                sourcePedido = _findPedidoVinculado(sourcePedidoId);
+            }
+            if (detRes && detRes.ok) {
+                const detData = await detRes.json();
+                _itensDetalhadoGarantiaData = detData.data || [];
+            }
+        }
+
+        if (!sourcePedido) {
+            throw new Error(`Orçamento original (${sourcePedidoId}) não encontrado para clonagem.`);
+        }
+
+        const parsedItems = _parseItemsString(sourcePedido.itens || '');
+        // Garante que nenhum item clonado entre como EM PRODUÇÃO na Linha de Produção
+        const clonedItensStr = parsedItems.map(item => {
+            const qtdNum = parseFloat(item.qtd || 0) || 0;
+            const precoNum = parseFloat(item.preco || 0) || 0;
+            return `(${item.cod || item.desc}, ${qtdNum.toFixed(2)}, ${precoNum.toFixed(2)}|FINALIZADO)`;
+        }).join(' ');
+
+        const totalItensNum = parsedItems.reduce((acc, it) => acc + ((parseFloat(it.qtd || 0) || 0) * (parseFloat(it.preco || 0) || 0)), 0);
+        const fmtBr = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        const hoje = new Date();
+        const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+        const newPedidoId = 'GAR-' + Math.floor(Date.now() / 1000).toString();
+
+        const pedidoPayload = {
+            idCliente: draftSatg.codigoCliente || sourcePedido.codigoCliente || '',
+            nomeContato: draftSatg.cliente || sourcePedido.cliente || '',
+            cpfCnpj: draftSatg.cpf || sourcePedido.cpfCnpj || '',
+            numero: newPedidoId,
+            data: hojeIso,
+            situacao: 'EM ANALISE',
+            totalProdutos: fmtBr(totalItensNum),
+            totalPedido: fmtBr(totalItensNum * 1.0325),
+            idNotaFiscal: '',
+            equipamento: sourcePedido.equipamento || draftSatg.equipamento || draftSatg.produto || '',
+            itens: clonedItensStr,
+            observacao: sourcePedido.observacao || '',
+            avaliacao: sourcePedido.avaliacao || '',
+            destinatario: sourcePedido.destinatario || '',
+            transportadora: sourcePedido.transportadora || '',
+            volume: sourcePedido.volume || '',
+            pesoTotal: sourcePedido.pesoTotal || '',
+            valorFrete: sourcePedido.valorFrete || '',
+            cep: sourcePedido.cep || '',
+            endereco: sourcePedido.endereco || '',
+            numeroEndereco: sourcePedido.numeroEndereco || '',
+            complemento: sourcePedido.complemento || '',
+            bairro: sourcePedido.bairro || '',
+            cidade: sourcePedido.cidade || '',
+            estado: sourcePedido.estado || '',
+            embalagem: sourcePedido.embalagem || '',
+            freteConta: (sourcePedido.freteConta !== undefined && sourcePedido.freteConta !== null) ? String(sourcePedido.freteConta) : ''
+        };
+
+        const pedCreateRes = await fetch(API_URLS.GARANTIA_PEDIDO, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(pedidoPayload)
+        });
+        if (!pedCreateRes.ok) {
+            throw new Error('Falha ao criar orçamento clonado.');
+        }
+        const pedCreateData = await pedCreateRes.json();
+        const createdPedidoId = pedCreateData.idPedido || newPedidoId;
+
+        const cleanSourceRef = String(sourcePedido.idPedido || sourcePedido.numero || sourcePedidoId || '').trim().replace(/^GAR-/, '');
+        const customDetails = _itensDetalhadoGarantiaData
+            .filter(d => String(d.idPedido || '').trim().replace(/^GAR-/, '') === cleanSourceRef)
+            .map(d => ({
+                idProduto: d.idProduto,
+                descricao: d.descricao || '',
+                observacoes: d.observacoes || ''
+            }));
+        if (customDetails.length > 0) {
+            await fetch(API_URLS.GARANTIA_ITENS_DETALHE, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idPedido: createdPedidoId, itensDetalhado: customDetails })
+            }).catch(errDet => console.warn('Erro ao clonar detalhes customizados do orçamento:', errDet));
+        }
+
+        if (newSatgRowIndex) {
+            await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    rowIndex: newSatgRowIndex,
+                    idPedido: createdPedidoId
+                })
+            });
+        }
+
+        return createdPedidoId;
+    }
+
+    async function _saveClonedSatgDraft(draftReq) {
+        if (!draftReq || !draftReq._isCloneDraft) return;
+
+        const obsVal = document.getElementById('satg-modal-observacao')?.value?.trim() || '';
+        const acaoVal = document.getElementById('satg-modal-acao-pecas')?.value?.trim() || '';
+        draftReq.observacao = obsVal;
+        draftReq.acaoPecas = acaoVal;
+
+        const btnSalvar = _btnSalvarObsSatg || document.getElementById('btn-salvar-obs-satg');
+        const originalText = btnSalvar ? btnSalvar.innerText : 'Salvar SAT';
+        if (btnSalvar) {
+            btnSalvar.innerText = 'Salvando SAT...';
+            btnSalvar.disabled = true;
+        }
+
+        try {
+            const createUrl = API_URLS.GARANTIA_SATG_CREATE || `${API_URLS.GARANTIA_SATG}/public-submit`;
+            const createRes = await fetch(createUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    cliente: draftReq.cliente || '',
+                    cpf: draftReq.cpf || '',
+                    nomeContato: draftReq.nomeContato || '',
+                    telefone: draftReq.telefone || '',
+                    email: draftReq.email || '',
+                    revenda: draftReq.revenda || '',
+                    localRevenda: draftReq.localRevenda || '',
+                    equipamento: draftReq.equipamento || draftReq.produto || '',
+                    numeroSerie: draftReq.numeroSerie || '',
+                    numeroRequisicao: draftReq.numeroRequisicao || '',
+                    notaFiscal: draftReq.notaFiscal || '',
+                    dataCompra: draftReq.dataCompra || '',
+                    dataEntregaTecnica: draftReq.dataEntregaTecnica || '',
+                    aplicacao: draftReq.aplicacao || '',
+                    chassiEndereco: draftReq.chassiEndereco || '',
+                    emOperacao: draftReq.emOperacao || '',
+                    dataParada: draftReq.dataParada || '',
+                    dataUltimaPreventiva: draftReq.dataUltimaPreventiva || '',
+                    sintoma: draftReq.sintoma || '',
+                    problema: draftReq.problema || '',
+                    preDiagnostico: draftReq.preDiagnostico || '',
+                    ondeEstaProblema: draftReq.ondeEstaProblema || '',
+                    tipoEquipamento: draftReq.tipoEquipamento || '',
+                    codigoCliente: draftReq.codigoCliente || '',
+                    responsavel: draftReq.responsavel || '',
+                    observacao: obsVal,
+                    acaoPecas: acaoVal,
+                    observacaoSatg: draftReq.observacaoSatg || ''
+                })
+            });
+
+            const createData = await createRes.json();
+            if (!createRes.ok || createData.error) {
+                throw new Error(createData.message || 'Erro ao criar SAT-G clonada.');
+            }
+
+            const novoCodigo = createData.codigo || '';
+            let newRowIndex = createData.rowIndex || null;
+
+            // Fallback caso o servidor remoto ainda não retorne rowIndex ou não persista observacao/acaoPecas no public-submit
+            if (!newRowIndex && novoCodigo) {
+                const listRes = await fetch(API_URLS.GARANTIA_SATG);
+                if (listRes.ok) {
+                    const rows = await listRes.json();
+                    const found = Array.isArray(rows)
+                        ? rows.find(r => String(r.codigo || '').trim() === String(novoCodigo).trim())
+                        : null;
+                    if (found) newRowIndex = found.rowIndex;
+                }
+            }
+
+            if (newRowIndex && (obsVal || acaoVal || draftReq.observacaoSatg)) {
+                await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        rowIndex: newRowIndex,
+                        observacao: obsVal,
+                        acaoPecas: acaoVal,
+                        observacaoSatg: draftReq.observacaoSatg || ''
+                    })
+                }).catch(errUp => console.warn('Aviso ao complementar campos extras na SAT clonada:', errUp));
+            }
+
+            let clonedPedidoId = '';
+            if (draftReq._clonedFromIdPedido) {
+                const wantsCloneOrder = confirm(
+                    `Nova SAT-G criada com sucesso: ${novoCodigo}!\n\n` +
+                    `A SAT original possui o orçamento ${draftReq._clonedFromIdPedido}.\n` +
+                    `Deseja clonar o orçamento também (com situação "EM ANALISE" e sem enviar itens à Linha de Produção)?`
+                );
+                if (wantsCloneOrder) {
+                    try {
+                        clonedPedidoId = await _cloneLinkedOrcamentoForSatg(
+                            draftReq._clonedFromIdPedido,
+                            novoCodigo,
+                            newRowIndex,
+                            draftReq
+                        );
+                    } catch (errPed) {
+                        console.error('Erro ao clonar orçamento vinculado:', errPed);
+                        alert(`SAT-G ${novoCodigo} foi criada, mas houve falha ao clonar o orçamento: ${errPed.message}`);
+                    }
+                }
+            }
+
+            _closeSatgModal();
+            await _fetchSatGData();
+
+            if (clonedPedidoId) {
+                alert(`SAT-G clonada (${novoCodigo}) e Orçamento clonado (${clonedPedidoId} - EM ANALISE) criados com sucesso!`);
+            } else {
+                alert(`Nova SAT-G clonada criada com sucesso: ${novoCodigo}!`);
+            }
+        } catch (err) {
+            console.error('Erro ao salvar SAT-G clonada:', err);
+            alert('Falha ao criar SAT-G clonada: ' + err.message);
+        } finally {
+            if (btnSalvar) {
+                btnSalvar.innerText = originalText;
+                btnSalvar.disabled = false;
+            }
+        }
+    }
+
     async function _updateSatgStatus(status = null, isFromCreatePedido = false) {
         if (!_currentSatgRowIndex) return;
         
@@ -7641,6 +8030,20 @@ export const GerenciarGarantiaApp = (function () {
         }
     }
 
+    function _getSatgByPedidoOrCode(idPedido, orcamento) {
+        if (!_satgData || _satgData.length === 0) return null;
+        const cleanPed = String(idPedido || '').trim().replace(/^GAR-/, '');
+        const cleanOrc = String(orcamento || '').trim().replace(/^SAT-G:\s*/i, '');
+
+        return _satgData.find(s => {
+            const sPed = String(s.idPedido || '').trim().replace(/^GAR-/, '');
+            const sCod = String(s.codigo || '').trim().replace(/^SAT-G:\s*/i, '');
+            if (cleanPed && sPed && sPed === cleanPed) return true;
+            if (cleanOrc && sCod && sCod === cleanOrc) return true;
+            return false;
+        }) || null;
+    }
+
     function getSatgResponsavel(idPedido, orcamento) {
         if (!_satgData || _satgData.length === 0) {
             if (!_satgHasAttemptedLoad && typeof _fetchSatGData === 'function') {
@@ -7656,21 +8059,22 @@ export const GerenciarGarantiaApp = (function () {
             }
             return '';
         }
-        const cleanPed = String(idPedido || '').trim().replace(/^GAR-/, '');
-        const cleanOrc = String(orcamento || '').trim().replace(/^SAT-G:\s*/i, '');
-
-        const sat = _satgData.find(s => {
-            const sPed = String(s.idPedido || '').trim().replace(/^GAR-/, '');
-            const sCod = String(s.codigo || '').trim().replace(/^SAT-G:\s*/i, '');
-            if (cleanPed && sPed && sPed === cleanPed) return true;
-            if (cleanOrc && sCod && sCod === cleanOrc) return true;
-            return false;
-        });
-
+        const sat = _getSatgByPedidoOrCode(idPedido, orcamento);
         if (sat && sat.responsavel) {
             return _getUsuarioNome(sat.responsavel);
         }
         return '';
+    }
+
+    async function ensureConsultaData() {
+        const tasks = [];
+        if (!_satgData || _satgData.length === 0) {
+            tasks.push(_fetchSatGData(true).catch(() => {}));
+        }
+        if (!_pedidosGarantiaData || _pedidosGarantiaData.length === 0) {
+            tasks.push(_fetchPedidosGarantiaData().catch(() => {}));
+        }
+        if (tasks.length > 0) await Promise.all(tasks);
     }
 
     return {
@@ -7687,7 +8091,10 @@ export const GerenciarGarantiaApp = (function () {
         handleItemStatusToggle: _handleGarantiaItemStatusToggle,
         updateItemStatusRealTime: _updateItemStatusRealTime,
         getSatgResponsavel: getSatgResponsavel,
-        getUsuarioNome: _getUsuarioNome
+        getUsuarioNome: _getUsuarioNome,
+        getPedidoById: _findPedidoVinculado,
+        getSatgByPedidoOrCode: _getSatgByPedidoOrCode,
+        ensureConsultaData: ensureConsultaData
     };
 })();
 

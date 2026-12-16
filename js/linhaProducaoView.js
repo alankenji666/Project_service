@@ -1,5 +1,5 @@
 import { API_URLS } from './apiConfig.js';
-import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOrcamento } from './utils.js?v=202612101625';
+import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOrcamento } from './utils.js?v=202612151350';
 
 (function () {
     const STORAGE_KEY_LP_PUBLIC_FILTERS = 'mks_linha_producao_public_filters';
@@ -158,6 +158,7 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                     vendedorProducao: (extra && extra.vendedor) ? extra.vendedor : '',
                     orcamentoProducao: (extra && extra.orcamento) ? extra.orcamento : '',
                     origemProducao: (extra && extra.origem) ? extra.origem : '',
+                    dataFinalizado: (extra && extra.dataFinalizado) ? extra.dataFinalizado : '',
                     index
                 });
             }
@@ -348,6 +349,7 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                         imgUrl: (prod && prod.url_imagens_externas && prod.url_imagens_externas[0]) || '',
                         quantidadeTotal: 0,
                         data: item.dataProducao || dataPedido,
+                        dataFinalizado: item.dataFinalizado || '',
                         vendedor: itemVendedor,
                         empresa,
                         orcamento: itemOrc,
@@ -390,6 +392,7 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                     imgUrl: (prod && prod.url_imagens_externas && prod.url_imagens_externas[0]) || '',
                     quantidadeTotal: parseFloat(pre.quantidade) || 1,
                     data: pre.data || '',
+                    dataFinalizado: pre.dataFinalizado || '',
                     vendedor: preVendedor,
                     empresa: '',
                     orcamento: preOrc,
@@ -441,6 +444,7 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                     imgUrl: (prod && prod.url_imagens_externas && prod.url_imagens_externas[0]) || '',
                     quantidadeTotal: parseFloat(gar.quantidade) || 1,
                     data: gar.data || '',
+                    dataFinalizado: gar.dataFinalizado || '',
                     vendedor: respSat || '',
                     empresa: gar.cliente || '',
                     orcamento: gar.orcamento || '',
@@ -590,9 +594,10 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                     <tbody class="bg-white divide-y divide-gray-100">
                         ${itemsArray.map(item => {
                             const pDate = _parseDate(item.data);
+                            const finDate = _parseDate(item.dataFinalizado);
                             const statusUpper = String(item.status || 'EM PRODUÇÃO').toUpperCase().trim();
                             const statusSafe = _escapeHtml(item.status || 'EM PRODUÇÃO');
-                            const prazoInfo = getProducaoPrazoInfo(pDate, statusUpper, 5, today);
+                            const prazoInfo = getProducaoPrazoInfo(pDate, statusUpper, 5, today, finDate);
                             const dateFormatted = prazoInfo ? prazoInfo.solicitacaoFmt : _escapeHtml(item.data || '-');
 
                             const vendSafe = _escapeHtml(item.vendedor);
@@ -663,16 +668,16 @@ import { getProducaoPrazoInfo, getProductUnitWeight, formatWeightKg, isEstoqueOr
                                         <div class="flex flex-col items-center">
                                             <span class="text-[11px] font-bold text-gray-500 uppercase tracking-wide leading-tight">Solicitação</span>
                                             <span class="text-[15px] font-extrabold text-gray-900 tabular-nums">${dateFormatted}</span>
-                                            ${prazoInfo ? `<span class="text-[11px] font-semibold text-gray-600 mt-0.5">${prazoInfo.diasCorridos} ${prazoInfo.diasCorridos === 1 ? 'dia corrido' : 'dias corridos'}</span>` : ''}
+                                            ${prazoInfo && prazoInfo.diasCorridos !== null ? `<span class="text-[11px] font-semibold text-gray-600 mt-0.5">${prazoInfo.diasCorridos} ${prazoInfo.diasCorridos === 1 ? 'dia corrido' : 'dias corridos'}</span>` : ''}
                                         </div>
                                         ${prazoInfo ? `
                                         <div class="lp-prazo-box flex flex-col items-center w-full rounded-xl border px-3 py-2 ${prazoInfo.boxClass}">
-                                            <span class="text-[10px] font-extrabold uppercase tracking-wide leading-tight ${prazoInfo.labelClass}">Prazo (5 d. úteis)</span>
+                                            <span class="text-[10px] font-extrabold uppercase tracking-wide leading-tight ${prazoInfo.labelClass}">${prazoInfo.prazoTitle}</span>
                                             <span class="text-[15px] font-black tabular-nums mt-0.5 ${prazoInfo.prazoTextClass}">${prazoInfo.prazoFmt}</span>
                                             <span class="lp-prazo-badge mt-1.5 text-[11px] font-black px-2.5 py-1 rounded-md border whitespace-nowrap uppercase tracking-wide ${prazoInfo.badgeClass}">${prazoInfo.badgeText}</span>
                                         </div>` : `
                                         <div class="lp-prazo-box flex flex-col items-center w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
-                                            <span class="text-[10px] font-extrabold text-gray-500 uppercase tracking-wide leading-tight">Prazo (5 d. úteis)</span>
+                                            <span class="text-[10px] font-extrabold text-gray-500 uppercase tracking-wide leading-tight">${statusUpper === 'FINALIZADO' ? 'Finalizado Em' : 'Prazo (5 d. úteis)'}</span>
                                             <span class="text-sm font-bold text-gray-400 mt-0.5">-</span>
                                         </div>`}
                                     </div>

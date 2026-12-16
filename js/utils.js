@@ -161,21 +161,49 @@ function _countWeekdaysAfter(startDate, endDate) {
  * @param {string} statusUpper Situação atual do item em maiúsculas.
  * @param {number} [prazoDiasUteis=5] Regra de prazo em dias úteis.
  * @param {Date} [referenceDate=new Date()] Data de referência (hoje).
+ * @param {Date|null} [finalizedDate=null] Data em que o item foi finalizado.
  */
-export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazoDiasUteis = 5, referenceDate = new Date()) {
-    if (!pDate || isNaN(pDate)) return null;
+export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazoDiasUteis = 5, referenceDate = new Date(), finalizedDate = null) {
+    const fmtDate = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const hasProdDate = Boolean(pDate && !isNaN(pDate));
+    const hasFinDate = Boolean(finalizedDate && !isNaN(finalizedDate));
+    const isFinalizado = statusUpper === 'FINALIZADO';
+
+    if (!hasProdDate) {
+        if (isFinalizado && hasFinDate) {
+            const finDate = new Date(finalizedDate.getFullYear(), finalizedDate.getMonth(), finalizedDate.getDate());
+            return {
+                solicitacaoFmt: '-',
+                prazoTitle: 'Finalizado Em',
+                prazoFmt: fmtDate(finDate),
+                finalizadoFmt: fmtDate(finDate),
+                diasCorridos: null,
+                diasUteisDecorridos: 0,
+                badgeText: 'CONCLUÍDO',
+                badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                boxClass: 'bg-emerald-50/60 border-emerald-200',
+                labelClass: 'text-emerald-800',
+                prazoTextClass: 'text-emerald-950',
+                isAtrasado: false
+            };
+        }
+        return null;
+    }
 
     const prodDate = new Date(pDate.getFullYear(), pDate.getMonth(), pDate.getDate());
     const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+    const finDate = hasFinDate ? new Date(finalizedDate.getFullYear(), finalizedDate.getMonth(), finalizedDate.getDate()) : null;
     const prazoDate = addBusinessDays(prodDate, prazoDiasUteis);
 
-    const fmtDate = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-    let diasCorridos = Math.floor((today - prodDate) / (1000 * 60 * 60 * 24));
+    const endRefDate = (isFinalizado && finDate) ? finDate : today;
+    let diasCorridos = Math.floor((endRefDate - prodDate) / (1000 * 60 * 60 * 24));
     if (diasCorridos < 0) diasCorridos = 0;
 
     const diasUteisDecorridos = _countWeekdaysAfter(prodDate, today);
-    const isConcluido = statusUpper === 'FINALIZADO' || statusUpper === 'AGUARDANDO RETIRADA';
+    const isConcluido = isFinalizado || statusUpper === 'AGUARDANDO RETIRADA';
 
+    let prazoTitle = `Prazo (${prazoDiasUteis} d. úteis)`;
+    let prazoFmt = fmtDate(prazoDate);
     let badgeText = '';
     let badgeClass = 'bg-emerald-100 text-emerald-900 border-emerald-400';
     let boxClass = 'bg-emerald-50/70 border-emerald-200';
@@ -184,7 +212,13 @@ export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazo
     let isAtrasado = false;
 
     if (isConcluido) {
-        badgeText = statusUpper === 'FINALIZADO' ? 'CONCLUÍDO' : 'AGUARD. RETIRADA';
+        if (isFinalizado) {
+            prazoTitle = 'Finalizado Em';
+            prazoFmt = finDate ? fmtDate(finDate) : '-';
+            badgeText = 'CONCLUÍDO';
+        } else {
+            badgeText = 'AGUARD. RETIRADA';
+        }
         badgeClass = 'bg-emerald-100 text-emerald-900 border-emerald-300';
         boxClass = 'bg-emerald-50/60 border-emerald-200';
         labelClass = 'text-emerald-800';
@@ -222,7 +256,9 @@ export function getProducaoPrazoInfo(pDate, statusUpper = 'EM PRODUÇÃO', prazo
 
     return {
         solicitacaoFmt: fmtDate(prodDate),
-        prazoFmt: fmtDate(prazoDate),
+        prazoTitle,
+        prazoFmt,
+        finalizadoFmt: finDate ? fmtDate(finDate) : '',
         diasCorridos,
         diasUteisDecorridos,
         badgeText,

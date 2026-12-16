@@ -539,11 +539,11 @@ function createGarantiaRouter(getInitializedSheetsClient, spreadsheetId) {
                 safeString(formData.preDiagnostico),        // W: Pré-Diagnóstico
                 '',                                         // X: Fotos
                 'EM ANALISE',                               // Y: Status Garantia
-                '',                                         // Z: Ação Peças
-                '',                                         // AA: Observação Interna
-                '',                                         // AB: ID Pedido Vinculado
+                safeString(formData.acaoPecas || ''),       // Z: Ação Peças
+                safeString(formData.observacao || ''),      // AA: Observação Interna
+                safeString(formData.idPedido || ''),        // AB: ID Pedido Vinculado
                 'EM ANALISE',                               // AC: Retorno Item
-                '',                                         // AD: Observação Sat-G
+                safeString(formData.observacaoSatg || ''),  // AD: Observação Sat-G
                 safeString(formData.ondeEstaProblema),      // AE: Onde Está o Problema
                 safeString(formData.tipoEquipamento),       // AF: Tipo Equipamento
                 safeString(formData.codigoCliente),         // AG: Cod Cliente
@@ -553,7 +553,7 @@ function createGarantiaRouter(getInitializedSheetsClient, spreadsheetId) {
                 safeString(formData.idRetornoItem || '')    // AK: ID Retorno Item
             ];
 
-            await sheets.spreadsheets.values.append({
+            const appendRes = await sheets.spreadsheets.values.append({
                 spreadsheetId,
                 range: `${sheetName}!A:AK`,
                 valueInputOption: 'USER_ENTERED',
@@ -563,12 +563,16 @@ function createGarantiaRouter(getInitializedSheetsClient, spreadsheetId) {
                 }
             });
 
+            const updatedRange = appendRes?.data?.updates?.updatedRange || '';
+            const rowMatch = updatedRange.match(/![A-Z]+(\d+)/i);
+            const insertedRowIndex = rowMatch ? parseInt(rowMatch[1], 10) : null;
+
             // Disparar sincronização para avisar a tela de Triagem
             if (req.notifySync) {
                 await req.notifySync('garantiaUpdated', { tipo: 'novo_satg', codigo: novoCodigo });
             }
 
-            res.json({ error: false, message: 'Solicitação de garantia enviada com sucesso!', codigo: novoCodigo });
+            res.json({ error: false, message: 'Solicitação de garantia enviada com sucesso!', codigo: novoCodigo, data: dataAtual, rowIndex: insertedRowIndex });
         } catch (error) {
             console.error('[garantia] Erro ao enviar SatG público:', error);
             res.status(500).json({ error: true, message: 'Erro interno ao processar formulário.' });

@@ -63,8 +63,21 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
             hOrigem: norm.indexOf('origem'),
             hOrc: norm.indexOf('orcamento'),
             hVendedor: norm.indexOf('vendedor'),
-            hCliente: norm.indexOf('cliente') !== -1 ? norm.indexOf('cliente') : norm.indexOf('empresa')
+            hCliente: norm.indexOf('cliente') !== -1 ? norm.indexOf('cliente') : norm.indexOf('empresa'),
+            hDataFinalizado: norm.indexOf('datafinalizado') !== -1 ? norm.indexOf('datafinalizado') : norm.indexOf('dataentrega')
         };
+    }
+
+    function getTodaySaoPauloIso() {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Sao_Paulo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).formatToParts(new Date());
+        const map = {};
+        parts.forEach(p => { map[p.type] = p.value; });
+        return `${map.year}-${map.month}-${map.day}`;
     }
 
     function parseOrderItemsRaw(raw) {
@@ -130,6 +143,7 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                         orcamento: pOrc,
                         vendedor: cols.hVendedor !== -1 ? (row[cols.hVendedor] || '') : '',
                         cliente: pCli,
+                        dataFinalizado: cols.hDataFinalizado !== -1 ? (row[cols.hDataFinalizado] || '') : '',
                         sku: pSku,
                         pedidoId: pid,
                         itemIndex: pidx
@@ -198,7 +212,7 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
             let {
                 pedidoId, itemCodigo, newStatus, itemIndex,
                 newDescription, responsavel, numeroPedido, quantidade,
-                origem, orcamento, originalOrcamento, vendedor, dataPedido, isManualPreProd, isDateEdit, cliente
+                origem, orcamento, originalOrcamento, vendedor, dataPedido, dataFinalizado, isManualPreProd, isDateEdit, cliente
             } = req.body;
 
             let idParaPlanilha = String(numeroPedido || pedidoId || '').trim();
@@ -230,11 +244,12 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                 if (normNoUnderscore.indexOf('orcamento') === -1) { pHeadersRaw.push('orcamento'); changed = true; }
                 if (normNoUnderscore.indexOf('vendedor') === -1) { pHeadersRaw.push('vendedor'); changed = true; }
                 if (normNoUnderscore.indexOf('cliente') === -1) { pHeadersRaw.push('cliente'); changed = true; }
+                if (normNoUnderscore.indexOf('datafinalizado') === -1) { pHeadersRaw.push('dataFinalizado'); changed = true; }
                 if (changed) {
                     await sheets.spreadsheets.values.update({ spreadsheetId: spreadsheetIdNFE, range: `${sheetNameLinhaProducao}!A1`, valueInputOption: 'RAW', resource: { values: [pHeadersRaw] } });
                 }
             } else {
-                pHeadersRaw = ['pedidoid', 'sku', 'itemindex', 'status', 'descricaocomplementar', 'quantidade', 'data', 'responsavel', 'Origem', 'orcamento', 'vendedor', 'cliente'];
+                pHeadersRaw = ['pedidoid', 'sku', 'itemindex', 'status', 'descricaocomplementar', 'quantidade', 'data', 'responsavel', 'Origem', 'orcamento', 'vendedor', 'cliente', 'dataFinalizado'];
                 await sheets.spreadsheets.values.update({ spreadsheetId: spreadsheetIdNFE, range: `${sheetNameLinhaProducao}!A1`, valueInputOption: 'RAW', resource: { values: [pHeadersRaw] } });
                 pRows = [pHeadersRaw];
             }
@@ -389,6 +404,23 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                 finalResp = String(finalResp).trim().toUpperCase();
             }
 
+            const exStatusUpper = existingRow && cols.hSt !== -1 ? String(existingRow[cols.hSt] || '').toUpperCase().trim() : '';
+            const exDataFin = existingRow && cols.hDataFinalizado !== -1 ? String(existingRow[cols.hDataFinalizado] || '').trim() : '';
+            const finalStatusUpper = String(finalStatus || '').toUpperCase().trim();
+
+            let finalDataFinalizado = '';
+            if (finalStatusUpper === 'FINALIZADO') {
+                if (dataFinalizado !== undefined && dataFinalizado !== null) {
+                    finalDataFinalizado = String(dataFinalizado).trim();
+                } else if (exDataFin && (exStatusUpper === 'FINALIZADO' || exStatusUpper === 'OK')) {
+                    finalDataFinalizado = exDataFin;
+                } else {
+                    finalDataFinalizado = getTodaySaoPauloIso();
+                }
+            } else {
+                finalDataFinalizado = '';
+            }
+
             const rowData = existingRow ? [...existingRow] : new Array(pHeadersRaw.length).fill('');
             while (rowData.length < pHeadersRaw.length) rowData.push('');
 
@@ -404,6 +436,7 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
             if (cols.hOrc !== -1) rowData[cols.hOrc] = (finalOrcamento && finalOrcamento !== '0') ? finalOrcamento : '';
             if (cols.hVendedor !== -1) rowData[cols.hVendedor] = finalVendedor || '';
             if (cols.hCliente !== -1) rowData[cols.hCliente] = cliente || (existingRow && cols.hCliente !== -1 ? existingRow[cols.hCliente] : '');
+            if (cols.hDataFinalizado !== -1) rowData[cols.hDataFinalizado] = finalDataFinalizado || '';
 
             if (foundIdx !== -1) {
                 await sheets.spreadsheets.values.update({ spreadsheetId: spreadsheetIdNFE, range: `${sheetNameLinhaProducao}!A${foundIdx + 1}`, valueInputOption: 'RAW', resource: { values: [rowData] } });
@@ -471,6 +504,7 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                 responsavel: finalResp,
                 origem: finalOrigem,
                 vendedor: finalVendedor,
+                dataFinalizado: finalDataFinalizado || '',
                 cliente: (cols.hCliente !== -1 && rowData[cols.hCliente]) ? rowData[cols.hCliente] : (cliente || '')
             });
 
@@ -489,7 +523,8 @@ const createPedidosRouter = (getSheetsClient, spreadsheetIdNFE, sheetNamePedidos
                     data: finalDate,
                     orcamento: (finalOrcamento && finalOrcamento !== '0') ? finalOrcamento : '',
                     origem: finalOrigem,
-                    vendedor: finalVendedor
+                    vendedor: finalVendedor,
+                    dataFinalizado: finalDataFinalizado || ''
                 }
             });
         } catch (error) { next(error); }

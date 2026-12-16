@@ -1516,6 +1516,15 @@
                     
                     <div class="p-6 overflow-y-auto flex-1">
                         <input type="hidden" id="satg-modal-rowindex">
+                        <div id="satg-clone-draft-banner" class="hidden mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-2.5">
+                                <svg class="w-5 h-5 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                                <div>
+                                    <span class="font-bold">Modo Clonagem (Rascunho):</span> revise os dados e clique em <strong class="underline">Salvar SAT</strong> para gerar o novo número.
+                                    <span id="satg-clone-source-info" class="block text-[11px] text-amber-700 mt-0.5"></span>
+                                </div>
+                            </div>
+                        </div>
                         
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 text-sm">
                             <div class="bg-gray-50 p-3 rounded-lg border border-gray-100 md:col-span-1">
@@ -1790,7 +1799,10 @@
                                     <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
                                 </svg>
                             </div>
-                            <input type="text" id="pedidos-search-input" class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm" placeholder="Buscar por cliente, pedido, orç, NF-e...">
+                            <input type="text" id="pedidos-search-input" class="block w-full pl-10 pr-9 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-sm" placeholder="Buscar por cliente, pedido, orç, NF-e...">
+                            <button id="pedidos-search-clear" type="button" class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 focus:outline-none" title="Limpar busca">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            </button>
                         </div>
                     </div>
 
@@ -2936,13 +2948,20 @@
                         <span>Editar Pedido</span>
                     </h3>
 
-                    <!-- Botões de Modo: Emitir NF-e / Emitir NF-s -->
+                    <!-- Botões de Modo: Emitir NF-e (Total) / Emitir NF-e / Emitir NF-s -->
                     <div class="inline-flex p-1 bg-gray-100 rounded-lg gap-1 border border-gray-200">
-                        <button id="nfe-mode-nfe-btn" type="button"
+                        <button id="nfe-mode-total-btn" type="button"
                             class="px-3.5 py-1.5 rounded-md text-xs font-bold transition-all shadow-sm bg-blue-600 text-white flex items-center gap-1.5 cursor-pointer"
-                            title="Emissão de NF-e (Produtos e Pedido)">
+                            title="Emissão completa do Pedido (Peças e Serviços)">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                            Emitir NF-e
+                            Emitir NF-e (Total)
+                        </button>
+                        <button id="nfe-mode-nfe-btn" type="button"
+                            class="px-3.5 py-1.5 rounded-md text-xs font-bold transition-all text-gray-600 hover:text-gray-900 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="Emissão de NF-e (Somente Peças)">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+                            <span>Emitir NF-e</span>
+                            <span id="nfe-mode-nfe-badge" class="hidden ml-0.5 px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[10px] rounded-full font-bold"></span>
                         </button>
                         <button id="nfe-mode-nfs-btn" type="button"
                             class="px-3.5 py-1.5 rounded-md text-xs font-bold transition-all text-gray-600 hover:text-gray-900 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -3099,6 +3118,10 @@
                             Adicionar Item
                         </button>
                     </div>
+                    <div id="nfe-edit-only-parts-banner" class="hidden mb-3 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2">
+                        <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span><strong>Somente Peças:</strong> os itens de serviço (código 7xxx) estão ocultos nesta visualização, mas continuam preservados no pedido para a aba <strong>Emitir NF-s</strong>.</span>
+                    </div>
                     <div class="border border-gray-100 rounded-xl overflow-hidden shadow-sm">
                         <table class="min-w-full divide-y divide-gray-200 text-sm">
                             <thead class="bg-gray-50">
@@ -3142,12 +3165,12 @@
                                     <span class="text-gray-500 font-semibold">Total Peças (+ Frete)</span>
                                     <span id="nfe-edit-total-pecas" class="text-gray-800 font-bold text-lg">R$ 0,00</span>
                                 </div>
-                                <div class="flex flex-col gap-1 items-end">
+                                <div id="nfe-edit-total-servicos-container" class="flex flex-col gap-1 items-end">
                                     <span class="text-gray-500 font-semibold">Total Serviços</span>
                                     <span id="nfe-edit-total-servicos" class="text-gray-800 font-bold text-lg">R$ 0,00</span>
                                 </div>
                                 <div class="flex flex-col gap-1 items-end">
-                                    <span class="text-gray-500 font-semibold">Total Pedido</span>
+                                    <span id="nfe-edit-total-final-label" class="text-gray-500 font-semibold">Total Pedido</span>
                                     <span id="nfe-edit-total-pedido" class="text-blue-600 font-bold text-lg">R$ 0,00</span>
                                 </div>
                             </div>
@@ -3241,6 +3264,10 @@
                             Adicionar Parcela
                         </button>
                     </div>
+                    <div id="nfe-edit-only-parts-banner" class="hidden mb-3 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2">
+                        <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span><strong>Somente Peças:</strong> os itens de serviço (código 7xxx) estão ocultos nesta visualização, mas continuam preservados no pedido para a aba <strong>Emitir NF-s</strong>.</span>
+                    </div>
                     <div class="border border-gray-100 rounded-xl overflow-hidden shadow-sm">
                         <table class="min-w-full divide-y divide-gray-200 text-sm">
                             <thead class="bg-gray-50">
@@ -3301,7 +3328,11 @@
                             <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Itens de Serviço (Código 7xxx)</h4>
                             <span id="nfs-edit-count-badge" class="text-xs bg-purple-100 text-purple-700 font-bold px-2 py-0.5 rounded-full"></span>
                         </div>
-                        <div class="border border-gray-100 rounded-xl overflow-hidden shadow-sm">
+                        <div id="nfe-edit-only-parts-banner" class="hidden mb-3 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2">
+                        <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span><strong>Somente Peças:</strong> os itens de serviço (código 7xxx) estão ocultos nesta visualização, mas continuam preservados no pedido para a aba <strong>Emitir NF-s</strong>.</span>
+                    </div>
+                    <div class="border border-gray-100 rounded-xl overflow-hidden shadow-sm">
                             <table class="min-w-full divide-y divide-gray-200 text-sm">
                                 <thead class="bg-gray-50">
                                     <tr>
@@ -4961,7 +4992,7 @@
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script type="module" src="js/main.js?v=202612151042"></script>
+    <script type="module" src="js/main.js?v=202612161615"></script>
     <!-- MODAL LINHA DE PRODUÇÃO -->
     <div id="production-line-modal" class="fixed hidden inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] flex flex-col overflow-hidden">
@@ -5187,6 +5218,34 @@
                 </button>
                 <button id="confirm-lp-add-item-btn" type="button" class="px-5 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors shadow-sm flex items-center gap-2">
                     Confirmar
+                </button>
+            </div>
+        </div>
+    </div>
+    <!-- Tooltip Flutuante: Prévia de Itens do Orçamento/Pedido (Linha de Produção) -->
+    <div id="lp-order-items-tooltip" class="fixed hidden z-[110] pointer-events-none max-w-md w-[400px] bg-white border border-gray-200 rounded-xl shadow-2xl p-3.5 text-left"></div>
+    <!-- Modal Somente Consulta: Itens do Orçamento / Pedido / SAT-G (Linha de Produção) -->
+    <div id="lp-consulta-pedido-modal" class="fixed hidden inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[90] p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col">
+            <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-gray-100 bg-gray-50">
+                <div class="flex items-center gap-2.5 flex-wrap min-w-0">
+                    <h3 id="lp-consulta-title" class="text-lg font-black text-gray-800">Consulta de Orçamento</h3>
+                    <span id="lp-consulta-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 border border-blue-200"></span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="lp-consulta-open-satg-btn" type="button" class="hidden px-3 py-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors">
+                        Ver Ficha SAT-G
+                    </button>
+                    <button id="close-lp-consulta-btn" type="button" class="text-gray-400 hover:text-gray-700 p-1.5 rounded-full hover:bg-gray-200 transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <div id="lp-consulta-summary" class="px-6 py-3 border-b border-gray-100 bg-white text-xs"></div>
+            <div id="lp-consulta-body" class="p-6 overflow-y-auto flex-1 space-y-3 bg-gray-50/40"></div>
+            <div class="px-6 py-3.5 border-t border-gray-100 bg-gray-50 flex justify-end">
+                <button id="close-lp-consulta-footer-btn" type="button" class="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 transition-colors">
+                    Fechar
                 </button>
             </div>
         </div>
