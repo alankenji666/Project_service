@@ -1220,6 +1220,7 @@ export const GerenciarGarantiaApp = (function () {
 
         _currentEditPedidoId = null;
         _currentEditPedidoSituacao = null;
+        _currentSatgReqForOrder = null;
         _formHasChanges = false;
     }
 
@@ -3701,9 +3702,12 @@ export const GerenciarGarantiaApp = (function () {
         }
     }
 
-    async function _fetchSatGData(isSilent = false) {
+    async function _fetchSatGData(isSilent = false, forceRefresh = false) {
         if (!isSilent && !_satgTableContent) return;
-        if (_satgFetchPromise) return _satgFetchPromise;
+        if (_satgFetchPromise) {
+            if (!forceRefresh) return _satgFetchPromise;
+            try { await _satgFetchPromise; } catch (_) {}
+        }
 
         if (!isSilent && _satgTableContent) {
             _satgTableContent.innerHTML = '<tr><td colspan="8" class="text-center py-8"><div class="flex flex-col items-center"><svg class="animate-spin h-8 w-8 text-purple-500 mb-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span class="text-sm text-gray-500">Buscando solicitações...</span></div></td></tr>';
@@ -3732,11 +3736,11 @@ export const GerenciarGarantiaApp = (function () {
                     _retornoItemData = Array.isArray(retData) ? retData : [];
                 }
 
-                // Carregar pedidos e itens detalhados se a lista estiver vazia ou se for uma atualização de sync (isSilent)
-                if (_pedidosGarantiaData.length === 0 || _itensDetalhadoGarantiaData.length === 0 || isSilent) {
+                // Carregar pedidos e itens detalhados se a lista estiver vazia, em sync silencioso ou quando forceRefresh=true
+                if (_pedidosGarantiaData.length === 0 || _itensDetalhadoGarantiaData.length === 0 || isSilent || forceRefresh) {
                     try {
-                        const shouldFetchPed = _pedidosGarantiaData.length === 0 || isSilent;
-                        const shouldFetchDet = _itensDetalhadoGarantiaData.length === 0 || isSilent;
+                        const shouldFetchPed = _pedidosGarantiaData.length === 0 || isSilent || forceRefresh;
+                        const shouldFetchDet = _itensDetalhadoGarantiaData.length === 0 || isSilent || forceRefresh;
                         const [pedRes, detRes] = await Promise.all([
                             shouldFetchPed ? fetch(API_URLS.GARANTIA_PEDIDO) : Promise.resolve(null),
                             shouldFetchDet ? fetch(API_URLS.GARANTIA_ITENS_DETALHE).catch(() => ({ ok: false })) : Promise.resolve(null)
@@ -6842,7 +6846,7 @@ export const GerenciarGarantiaApp = (function () {
         }
 
         if (newSatgRowIndex) {
-            await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
+            const linkRes = await fetch(API_URLS.GARANTIA_SATG_UPDATE, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -6850,6 +6854,11 @@ export const GerenciarGarantiaApp = (function () {
                     idPedido: createdPedidoId
                 })
             });
+            if (!linkRes.ok) {
+                throw new Error(`Orçamento ${createdPedidoId} criado, mas falhou ao vincular na SAT-G ${novoSatgCodigo}.`);
+            }
+        } else {
+            throw new Error(`Orçamento ${createdPedidoId} criado, mas não foi possível localizar a linha da SAT-G ${novoSatgCodigo} para vincular.`);
         }
 
         return createdPedidoId;
@@ -6963,10 +6972,12 @@ export const GerenciarGarantiaApp = (function () {
             }
 
             _closeSatgModal();
-            await _fetchSatGData();
+            // Força recarga completa de SatG, PedidosGarantia e ItensDetalhado (ignora promise antiga em voo)
+            await _fetchSatGData(false, true);
 
             if (clonedPedidoId) {
-                alert(`SAT-G clonada (${novoCodigo}) e Orçamento clonado (${clonedPedidoId} - EM ANALISE) criados com sucesso!`);
+                alert(`SAT-G clonada (${novoCodigo}) e Orçamento clonado (${clonedPedidoId} - EM ANALISE) criados com sucesso!\n\nO orçamento clonado será aberto agora para você conferir ou editar.`);
+                await _openEditPedidoForm(clonedPedidoId);
             } else {
                 alert(`Nova SAT-G clonada criada com sucesso: ${novoCodigo}!`);
             }

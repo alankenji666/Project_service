@@ -16,9 +16,9 @@
         import { SaidaItens } from './modulos/saidaItens.js?v=110';
         import { LojaIntegradaApp } from './modulos/lojaIntegrada.js?v=110';
         window.LojaIntegradaApp = LojaIntegradaApp;
-        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=202612161615';
+        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=202612170845';
         window.GerenciarPedidosApp = GerenciarPedidosApp;
-        import { GerenciarGarantiaApp } from './modulos/gerenciarGarantia.js?v=202612161615';
+        import { GerenciarGarantiaApp } from './modulos/gerenciarGarantia.js?v=202612170845';
         window.GerenciarGarantiaApp = GerenciarGarantiaApp;
         import { PecasEquipamentoApp } from './modulos/pecasEquipamento.js?v=110';
         import { TransportadorasApp } from './modulos/transportadoras.js?v=110';
