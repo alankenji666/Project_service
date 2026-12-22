@@ -246,7 +246,7 @@ const createEstoqueRouter = (
                     reqSheetId = SPREADSHEET_ID_SAIDA_GARANTIA;
                     reqSheetName = SHEET_NAME_SAIDA_GARANTIA;
                     headerCheck = ['Requisição', 'Codigo Service', 'Situação']; 
-                } else if (requisitionType === 'saidas-fabrica') {
+                } else if (requisitionType === 'saidas-fabrica' || requisitionType === 'saidas-sanai') {
                     reqSheetId = SPREADSHEET_ID_SAIDA_FABRICA;
                     reqSheetName = SHEET_NAME_SAIDA_FABRICA;
                     headerCheck = ['Requisição', 'Codigo Service', 'Situação'];

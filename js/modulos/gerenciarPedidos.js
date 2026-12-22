@@ -2144,12 +2144,10 @@ export const GerenciarPedidosApp = (function () {
     window._pedidoHasService = _pedidoHasService;
 
     function _handleEmitirNfs() {
-        const orderNumber = _state.currentPedidoBlingBruto?.numero || _currentModalPedidoId || '';
-
         _showCustomAlert(
-            'Emissão de NF-s',
-            `Serviços do Pedido Nº ${orderNumber} separados e validados com sucesso!\nA integração de envio da Nota Fiscal de Serviço (NF-s) está preparada para a próxima etapa.`,
-            true
+            'Emissão Indisponível',
+            'Sistema para emissão de NFe ou NFs separadas ainda não é possivel',
+            false
         );
     }
 
@@ -3888,6 +3886,15 @@ export const GerenciarPedidosApp = (function () {
     }
 
     async function _confirmCustomEmitirNfe(somenteGerar = false) {
+        if (_state.currentNfeEditMode === 'nfe') {
+            _showCustomAlert(
+                'Emissão Indisponível',
+                'Sistema para emissão de NFe ou NFs separadas ainda não é possivel',
+                false
+            );
+            return;
+        }
+
         const idPedido = _currentModalPedidoId;
         if (!idPedido) return;
 

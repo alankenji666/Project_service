@@ -943,6 +943,11 @@ const createGarantiaRouter = require('./garantia');
 const garantiaRouter = createGarantiaRouter(getInitializedSheetsClient, SPREADSHEET_ID_SAIDA_FABRICA);
 app.use('/garantia', garantiaRouter);
 
+// --- Rotas de Pedidos Filial Sanai ---
+const createSanaiRouter = require('./sanai');
+const sanaiRouter = createSanaiRouter(getInitializedSheetsClient, SPREADSHEET_ID_SAIDA_FABRICA);
+app.use('/sanai', sanaiRouter);
+
 // Roteador de Entradas de NF (NOVO)
 const createEntradasRouter = require('./entradas.js');
 const entradasRouter = createEntradasRouter(

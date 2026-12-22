@@ -5858,6 +5858,7 @@ export const GerenciarGarantiaApp = (function () {
             return '';
         };
 
+        const nfGarantia = String((pedido && (pedido.idNotaFiscal || pedido.idNota)) || '').trim();
         window.openSolicitarColetaModal({
             codigoSatg: codSatgDisplay,
             cliente: pickValidText(pedido && pedido.destinatario, req.cliente, pedido && pedido.cliente),
@@ -5869,7 +5870,7 @@ export const GerenciarGarantiaApp = (function () {
             volumes,
             pesoTotal,
             dimensoes,
-            notaFiscal: req.notaFiscal && req.notaFiscal !== '-' ? req.notaFiscal : '',
+            notaFiscal: nfGarantia && nfGarantia !== '-' ? nfGarantia : '',
             transportadoraEmail
         });
     }
@@ -7072,7 +7073,7 @@ export const GerenciarGarantiaApp = (function () {
                 _inputCliente.value = req.cliente || '';
                 _inputCpfCnpj.value = req.cpf || '';
                 _inputNumero.value = ''; // Começa vazio para gerar um novo ID, se quiser manter usar req.idPedido
-                _inputIdNota.value = req.notaFiscal || '';
+                _inputIdNota.value = ''; // NF-e Garantia nasce vazia para não misturar com a NF antiga de origem
                 
                 _inputObservacao.value = req.problema || '';
                 _inputAvaliacao.value = document.getElementById('satg-modal-observacao').value.trim();
@@ -7801,17 +7802,15 @@ export const GerenciarGarantiaApp = (function () {
         
         const cliente = (req.cliente || '-').toUpperCase();
         const satgNum = req.codigo || '';
-        let nfeNum = req.notaFiscal || '';
+        const pedido = req.idPedido ? _findPedidoVinculado(req.idPedido) : null;
+        const nfeNum = String((pedido && (pedido.idNotaFiscal || pedido.idNota)) || '').trim();
         
         let transpNome = '';
-        if (req.idPedido) {
-            const pedido = _pedidosGarantiaData.find(p => String(p.id) === String(req.idPedido) || String(p.numero) === String(req.idPedido));
-            if (pedido && pedido.transportadora) {
-                transpNome = String(pedido.transportadora);
-                if (typeof _listaTransportadoras !== 'undefined') {
-                    const foundTransp = _listaTransportadoras.find(t => String(t.codigo) === String(pedido.transportadora));
-                    if (foundTransp) transpNome = foundTransp.nome;
-                }
+        if (pedido && pedido.transportadora) {
+            transpNome = String(pedido.transportadora);
+            if (typeof _listaTransportadoras !== 'undefined') {
+                const foundTransp = _listaTransportadoras.find(t => String(t.codigo) === String(pedido.transportadora));
+                if (foundTransp) transpNome = foundTransp.nome;
             }
         }
         
@@ -7937,7 +7936,7 @@ export const GerenciarGarantiaApp = (function () {
         <div class="company-name" id="company-name">${cliente}</div>
         <div class="mks-service">MKS - Service</div>
         <br>
-        <div class="vendedor" style="font-size: ${detailsLargeSize};"><strong>${satgNum}</strong>${nfeNum ? ` | <strong>NF-e: ${nfeNum}</strong>` : ''}</div>
+        <div class="vendedor" style="font-size: ${detailsLargeSize};"><strong>${satgNum}</strong> | <strong>NF-e: ${nfeNum}</strong></div>
         ${transpNome ? `<div class="vendedor" style="margin-top: 15px; font-size: ${detailsLargeSize};">Transportadora: <strong>${transpNome}</strong></div>` : ''}
     </div>
     <div class="footer">Gerado em ${now}</div>

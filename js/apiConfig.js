@@ -33,6 +33,8 @@
           GARANTIA_SERVICOS_MO_UPDATE_STATUS: "https://bling-proxy-api-255108547424.southamerica-east1.run.app/garantia/servicos-mo/update-status",
           GARANTIA_RETORNO_ITEM: "https://bling-proxy-api-255108547424.southamerica-east1.run.app/garantia/retorno-item",
           GARANTIA_RETORNO_ITEM_UPDATE_STATUS: "https://bling-proxy-api-255108547424.southamerica-east1.run.app/garantia/retorno-item/update-status",
+          SANAI_PEDIDOS: "https://bling-proxy-api-255108547424.southamerica-east1.run.app/sanai/pedidos",
+          SANAI_PEDIDOS_UPDATE: "https://bling-proxy-api-255108547424.southamerica-east1.run.app/sanai/pedidos/update",
       
           // APIs de Ações (Cloud Functions)
           WEBHOOK_LAUNCH: "https://bling-proxy-api-255108547424.southamerica-east1.run.app",

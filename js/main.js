@@ -13,12 +13,14 @@
         import { DashboardApp } from './modulos/dashboard.js?v=119';
         window.DashboardApp = DashboardApp;
         import { EstoqueApp } from './modulos/estoque.js?v=110';
-        import { SaidaItens } from './modulos/saidaItens.js?v=110';
+        import { SaidaItens } from './modulos/saidaItens.js?v=202612171330';
+        import { SanaiPedidosApp } from './modulos/sanaiPedidos.js?v=202612171500';
+        window.SanaiPedidosApp = SanaiPedidosApp;
         import { LojaIntegradaApp } from './modulos/lojaIntegrada.js?v=110';
         window.LojaIntegradaApp = LojaIntegradaApp;
-        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=202612170845';
+        import { GerenciarPedidosApp } from './modulos/gerenciarPedidos.js?v=202612181455';
         window.GerenciarPedidosApp = GerenciarPedidosApp;
-        import { GerenciarGarantiaApp } from './modulos/gerenciarGarantia.js?v=202612170845';
+        import { GerenciarGarantiaApp } from './modulos/gerenciarGarantia.js?v=202612171415';
         window.GerenciarGarantiaApp = GerenciarGarantiaApp;
         import { PecasEquipamentoApp } from './modulos/pecasEquipamento.js?v=110';
         import { TransportadorasApp } from './modulos/transportadoras.js?v=110';
@@ -36,6 +38,7 @@
             let _allOrdersFabrica = [];
             let _allSaidasGarantia = [];
             let _allSaidasFabrica = [];
+            let _allSaidasSanai = [];
             let _allNFeData = [];
     window._allNFeData = _allNFeData; // Torna global para outros módulos
             let _allLojaIntegradaOrders = [];
@@ -256,6 +259,15 @@
                         }
                         if (typeof DashboardApp !== 'undefined' && typeof DashboardApp.refreshGarantiaRealTime === 'function') {
                             DashboardApp.refreshGarantiaRealTime();
+                        }
+                        break;
+
+                    case 'sanaiPedidosUpdated':
+                        if (typeof SanaiPedidosApp !== 'undefined') {
+                            const sanaiListModal = document.getElementById('sanai-pedidos-list-modal');
+                            if (sanaiListModal && !sanaiListModal.classList.contains('hidden')) {
+                                SanaiPedidosApp.refresh();
+                            }
                         }
                         break;
 
@@ -793,7 +805,7 @@
             let _browserPrintFabricaModal, _browserPrintFabricaContent, _closeBrowserPrintFabricaModalBtn;
             let _customProductTooltip;
             let _viewRequisitionsBtn;
-            let _requisitionActionBar, _requisitionBackBtn, _saidaActionBar, _saidaBackBtn, _saidaReportActionBar, _saidaReportBackBtn, _launchSaidaGarantiaBtn, _launchSaidaFabricaBtn, _pageSaidaReportContent;
+            let _requisitionActionBar, _requisitionBackBtn, _saidaActionBar, _saidaBackBtn, _saidaReportActionBar, _saidaReportBackBtn, _launchSaidaGarantiaBtn, _launchSaidaFabricaBtn, _launchSaidaSanaiBtn, _pageSaidaReportContent;
             let _currentFilteredOrderItems = []; // NOVO: Armazena os itens filtrados e ordenados da tabela de pedidos
             let _clearSelectionBtn;
             let _orderObservationModal, _orderObservationModalInfo, _orderObservationHistory, _orderObservationTextarea, _saveOrderObservationBtn, _cancelOrderObservationBtn, _orderObservationCharCount, _sendNfeEmailBtn; // Modal de Observação de Pedido
@@ -1207,10 +1219,11 @@ const data = filteredProducts.map(product => {
                     case 'fabrica': orderList = _allOrdersFabrica; break;
                     case 'saidas-fabrica': orderList = _allSaidasFabrica; break;
                     case 'saidas-garantia': orderList = _allSaidasGarantia; break;
+                    case 'saidas-sanai': orderList = _allSaidasSanai; break;
                     default:
                         // Como fallback, se o tipo for desconhecido, busca em todas.
                         console.warn(`Tipo de requisição desconhecido: "${requisitionType}". Buscando em todas as listas.`);
-                        orderList = [..._allOrdersTerceiros, ..._allOrdersFabrica, ..._allSaidasFabrica, ..._allSaidasGarantia];
+                        orderList = [..._allOrdersTerceiros, ..._allOrdersFabrica, ..._allSaidasFabrica, ..._allSaidasGarantia, ..._allSaidasSanai];
                         break;
                 }
 
@@ -1592,7 +1605,8 @@ const data = filteredProducts.map(product => {
                         'terceiros': API_URLS.TERCEIROS_OBSERVATION,
                         'fabrica': API_URLS.FABRICA_OBSERVATION,
                         'saidas-fabrica': API_URLS.SAIDA_FABRICA_OBSERVATION,
-                        'saidas-garantia': API_URLS.SAIDA_GARANTIA_OBSERVATION
+                        'saidas-garantia': API_URLS.SAIDA_GARANTIA_OBSERVATION,
+                        'saidas-sanai': API_URLS.SAIDA_FABRICA_OBSERVATION
                     }[itemToUpdate.requisitionType];
 
                     const response = await fetch(apiUrl, {
@@ -1722,6 +1736,7 @@ const data = filteredProducts.map(product => {
                         'terceiros': _allOrdersTerceiros,
                         'saidas-fabrica': _allSaidasFabrica,
                         'saidas-garantia': _allSaidasGarantia,
+                        'saidas-sanai': _allSaidasSanai,
                     };
                     const listKey = Object.keys(lists).find(k => requisitionType.includes(k));
                     if (listKey && lists[listKey]) {
@@ -2284,6 +2299,10 @@ const data = filteredProducts.map(product => {
                                 return String(item.Tipo || item.tipo || '').toLowerCase().trim() === 'garantia';
                             });
 
+                            const dataSanai = dataArray.filter(item => {
+                                return String(item.Tipo || item.tipo || '').toLowerCase().trim() === 'sanai';
+                            });
+
                             // Processa Fábrica
                             const freshSaidasFabrica = _processRawSaidasData(dataFabrica, 'saidas-fabrica');
                             _allSaidasFabrica.length = 0;
@@ -2294,6 +2313,11 @@ const data = filteredProducts.map(product => {
                             const freshSaidasGarantia = _processRawSaidasData(dataGarantia, 'saidas-garantia');
                             _allSaidasGarantia.length = 0;
                             Array.prototype.push.apply(_allSaidasGarantia, freshSaidasGarantia);
+
+                            // Processa Sanai
+                            const freshSaidasSanai = _processRawSaidasData(dataSanai, 'saidas-sanai');
+                            _allSaidasSanai.length = 0;
+                            Array.prototype.push.apply(_allSaidasSanai, freshSaidasSanai);
                         }
                     } else {
                         console.warn("Aviso: Falha ao carregar Saídas (Fábrica e Garantia).");
@@ -2501,11 +2525,13 @@ const data = filteredProducts.map(product => {
                 // ATUALIZADO: Usa os dados reais para a contagem
                 const fabricaItemsCount = _allSaidasFabrica.reduce((acc, saida) => acc + (saida.totalPendente || 0), 0);
                 const garantiaItemsCount = _allSaidasGarantia.reduce((acc, saida) => acc + (saida.totalPendente || 0), 0);
+                const sanaiItemsCount = _allSaidasSanai.reduce((acc, saida) => acc + (saida.totalPendente || 0), 0);
 
                 // Reutiliza a função de criar card para manter o estilo
                 let cardsHtml = `
                 ${_createRequisitionCard('saidas-fabrica', 'Itens para Fábrica', fabricaItemsCount, 'bg-green-500')}
                 ${_createRequisitionCard('saidas-garantia', 'Itens para Garantia', garantiaItemsCount, 'bg-blue-500')}
+                ${_createRequisitionCard('saidas-sanai', 'Itens para Sanai', sanaiItemsCount, 'bg-purple-600')}
             `;
                 if (_saidaOverviewCards) _saidaOverviewCards.innerHTML = cardsHtml;
 
@@ -2548,12 +2574,19 @@ const data = filteredProducts.map(product => {
                 } else if (_ordersTableState.selectedType === 'saidas-garantia') {
                     ordersToProcess = _allSaidasGarantia;
                     tableTitleSuffix = ' - Saídas Garantia';
+                } else if (_ordersTableState.selectedType === 'saidas-sanai') {
+                    ordersToProcess = _allSaidasSanai;
+                    tableTitleSuffix = ' - Saídas Sanai';
                 } else {
                     ordersToProcess = [..._allOrdersTerceiros, ..._allOrdersFabrica];
                     tableTitleSuffix = ' - Todos';
                 }
 
                 if (_ordersTableTitle) _ordersTableTitle.textContent = `Lista de Pedidos${tableTitleSuffix}`;
+                const sanaiListaPedidosBtn = document.getElementById('sanai-lista-pedidos-btn');
+                if (sanaiListaPedidosBtn) {
+                    sanaiListaPedidosBtn.classList.toggle('hidden', _ordersTableState.selectedType !== 'saidas-sanai');
+                }
                 // _currentFilteredOrderItems will be populated by _renderOrdersByItemView
                 _renderOrdersByItemView(ordersToProcess);
             }
@@ -2669,7 +2702,7 @@ const data = filteredProducts.map(product => {
                     if (_noOrdersMessageModal) _noOrdersMessageModal.classList.add('hidden');
                     _currentFilteredOrderItems = filteredItems; // Popula a variável global com os itens filtrados e ordenados
 
-                    const showResponsavelColumn = _ordersTableState.selectedType === 'saidas-fabrica' || _ordersTableState.selectedType === 'saidas-garantia';
+                    const showResponsavelColumn = ['saidas-fabrica', 'saidas-garantia', 'saidas-sanai'].includes(_ordersTableState.selectedType);
 
                     const itemDisplayHeaders = [
                         { label: '', sortable: false, key: 'checkbox' },
@@ -2715,7 +2748,7 @@ const data = filteredProducts.map(product => {
                         let rowClass = 'row-pending';
 
                         // ATUALIZADO: Lógica condicional para datas
-                        if (item.requisitionType === 'saidas-fabrica' || item.requisitionType === 'saidas-garantia') {
+                        if (['saidas-fabrica', 'saidas-garantia', 'saidas-sanai'].includes(item.requisitionType)) {
                             formattedDueDate = 'N/A';
                             diasAtrasadosDisplay = '-';
                         } else {
@@ -3267,7 +3300,9 @@ const data = filteredProducts.map(product => {
                     if (isSaida) { // Lógica para Devolução / Consumo
                         if (quantidadeMovimento > 0) {
                             observacoes = `Devolução ao estoque (${quantidadeMovimento} un.) - Resp: ${item.responsavel || 'N/A'}`;
-                            tipoEntrada = requisitionType === 'saidas-garantia' ? 'Devolução - Garantia' : 'Devolução - Fábrica';
+                            tipoEntrada = requisitionType === 'saidas-garantia'
+                                ? 'Devolução - Garantia'
+                                : (requisitionType === 'saidas-sanai' ? 'Devolução - Sanai' : 'Devolução - Fábrica');
                         } else {
                             // Se a quantidade for 0, é um consumo.
                             observacoes = `Item consumido em campo - Resp: ${item.responsavel || 'N/A'}`;
@@ -3295,7 +3330,7 @@ const data = filteredProducts.map(product => {
                         orderCode: orderCode,
                         codigoService: codigoService,
                         newStatus: 'OK',
-                        requisitionType: requisitionType,
+                        requisitionType: requisitionType === 'saidas-sanai' ? 'saidas-fabrica' : requisitionType,
                         dataEntrega: formattedDate,
                         diasCorridos: item?.diasCorridosRaw || '0',
                         isPartial: quantidadeMovimento < originalQuantity && quantidadeMovimento > 0,
@@ -3333,6 +3368,7 @@ const data = filteredProducts.map(product => {
                             else if (requisitionType === 'fabrica') ordersArray = _allOrdersFabrica;
                             else if (requisitionType === 'saidas-fabrica') ordersArray = _allSaidasFabrica;
                             else if (requisitionType === 'saidas-garantia') ordersArray = _allSaidasGarantia;
+                            else if (requisitionType === 'saidas-sanai') ordersArray = _allSaidasSanai;
                             else ordersArray = [];
 
                             const order = ordersArray.find(o => o.orderCode === orderCode);
@@ -4041,6 +4077,8 @@ const data = filteredProducts.map(product => {
                     reportTitle = 'Saída para Fábrica';
                 } else if (_ordersTableState.selectedType === 'saidas-garantia') {
                     reportTitle = 'Itens de Garantia';
+                } else if (_ordersTableState.selectedType === 'saidas-sanai') {
+                    reportTitle = 'Saída para Sanai';
                 }
 
                 let printHtml = '';
@@ -5011,6 +5049,15 @@ if (_generateProductReportBtn) {
                 if (_saidaReportBackBtn) _saidaReportBackBtn.addEventListener('click', () => _showPage('gerenciar-saida'));
                 if (_launchSaidaGarantiaBtn) _launchSaidaGarantiaBtn.addEventListener('click', () => SaidaItens.handleLaunchSaida('garantia'));
                 if (_launchSaidaFabricaBtn) _launchSaidaFabricaBtn.addEventListener('click', () => SaidaItens.handleLaunchSaida('fabrica'));
+                if (_launchSaidaSanaiBtn) _launchSaidaSanaiBtn.addEventListener('click', () => SaidaItens.handleLaunchSaida('sanai'));
+                const sanaiListaPedidosBtn = document.getElementById('sanai-lista-pedidos-btn');
+                if (sanaiListaPedidosBtn) {
+                    sanaiListaPedidosBtn.addEventListener('click', () => {
+                        if (typeof SanaiPedidosApp !== 'undefined') {
+                            SanaiPedidosApp.openListModal();
+                        }
+                    });
+                }
                 if (_ordersTableActionsButton) {
                     _ordersTableActionsButton.addEventListener('click', (e) => {
                         e.stopPropagation();
@@ -5299,6 +5346,7 @@ if (_generateProductReportBtn) {
                 _saidaReportBackBtn = document.getElementById('saida-report-back-btn');
                 _launchSaidaGarantiaBtn = document.getElementById('launch-saida-garantia-btn');
                 _launchSaidaFabricaBtn = document.getElementById('launch-saida-fabrica-btn');
+                _launchSaidaSanaiBtn = document.getElementById('launch-saida-sanai-btn');
                 _requisitionBackBtn = document.getElementById('requisition-back-btn');
                 // NOVO: Cache dos elementos do modal de ajuste de estoque
                 _stockAdjustmentModal = document.getElementById('stock-adjustment-modal');
@@ -6284,6 +6332,7 @@ async function _saveProductTagGroupEdit() {
                             allProducts: _allProducts,
                             allSaidasGarantia: _allSaidasGarantia,
                             allSaidasFabrica: _allSaidasFabrica,
+                            allSaidasSanai: _allSaidasSanai,
                             selectedSaidaItems: _selectedSaidaItems,
                             saidaReportQuantities: _saidaReportQuantities,
                             apiUrls: API_URLS,
@@ -6295,6 +6344,7 @@ async function _saveProductTagGroupEdit() {
                                 clearSaidaSelectionBtn: _clearSaidaSelectionBtn,
                                 launchSaidaGarantiaBtn: _launchSaidaGarantiaBtn,
                                 launchSaidaFabricaBtn: _launchSaidaFabricaBtn,
+                                launchSaidaSanaiBtn: _launchSaidaSanaiBtn,
                             },
                             utils: {
                                 applyGlobalFilters: _applyGlobalFilters,
@@ -6315,6 +6365,12 @@ async function _saveProductTagGroupEdit() {
                                 },
                                 renderSaidaOverviewPage: _renderSaidaOverviewPage
                             }
+                        });
+                    }
+                    if (typeof SanaiPedidosApp !== 'undefined') {
+                        SanaiPedidosApp.init({
+                            allProducts: _allProducts,
+                            allSaidasSanai: _allSaidasSanai
                         });
                     }
 

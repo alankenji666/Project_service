@@ -5,6 +5,7 @@ export const SaidaItens = (function() {
     let _allProducts = [];
     let _allSaidasGarantia = [];
     let _allSaidasFabrica = [];
+    let _allSaidasSanai = [];
     let _selectedSaidaItems = new Set();
     let _saidaReportQuantities = new Map();
 
@@ -53,238 +54,143 @@ export const SaidaItens = (function() {
         const hasItems = Array.from(_saidaReportQuantities.values()).some(qty => qty > 0);
         if (_dom.launchSaidaGarantiaBtn) _dom.launchSaidaGarantiaBtn.disabled = !hasItems;
         if (_dom.launchSaidaFabricaBtn) _dom.launchSaidaFabricaBtn.disabled = !hasItems;
+        if (_dom.launchSaidaSanaiBtn) _dom.launchSaidaSanaiBtn.disabled = !hasItems;
     }
 
-            async function _handleLaunchSaida(type) {
-            const itemsToLaunch = Array.from(_saidaReportQuantities.entries())
-                .filter(([productId, qty]) => qty > 0)
-                .map(([productId, qty]) => {
-                    const product = _allProducts.find(p => p.id === productId);
-                    return { product, quantity: qty };
-                });
+    async function _handleLaunchSaida(type) {
+        const TYPE_CONFIG = {
+            garantia: { label: 'Garantia', tipoPlanilha: 'Garantia', reqType: 'saidas-garantia', apiUrl: _apiUrls.SAIDA_GARANTIA_LAUNCH, targetList: _allSaidasGarantia },
+            fabrica: { label: 'Fábrica', tipoPlanilha: 'Fábrica', reqType: 'saidas-fabrica', apiUrl: _apiUrls.SAIDA_FABRICA_LAUNCH, targetList: _allSaidasFabrica },
+            sanai: { label: 'Sanai', tipoPlanilha: 'Sanai', reqType: 'saidas-sanai', apiUrl: _apiUrls.SAIDA_FABRICA_LAUNCH, targetList: _allSaidasSanai }
+        };
+        const cfg = TYPE_CONFIG[type] || TYPE_CONFIG.fabrica;
 
-            if (itemsToLaunch.length === 0) {
-                _utils.showMessageModal("Nenhum Item", "Por favor, defina a quantidade para ao menos um item.");
-                return false; // Adicionado retorno
-            }
+        const itemsToLaunch = Array.from(_saidaReportQuantities.entries())
+            .filter(([productId, qty]) => qty > 0)
+            .map(([productId, qty]) => {
+                const product = _allProducts.find(p => p.id === productId);
+                return { product, quantity: qty };
+            });
 
-            const itemsWithInsufficientStock = itemsToLaunch
-                .filter(item => item.quantity > item.product.estoque)
-                .map(item => item.product.descricao);
-
-            if (itemsWithInsufficientStock.length > 0) {
-                const confirmationMessage = `
-                 <p class="mb-2">Os seguintes itens têm quantidade de saída maior que o estoque:</p>
-                 <ul class="list-disc list-inside text-left mb-4">${itemsWithInsufficientStock.map(name => `<li>${name}</li>`).join('')}</ul>
-                 <p>Deseja continuar mesmo assim?</p>`;
-                const confirmed = await _utils.showConfirmationModal("Estoque Insuficiente", confirmationMessage);
-                if (!confirmed) return false; // Adicionado retorno
-            }
-
-            const apiUrl = type === 'garantia' ? _apiUrls.SAIDA_GARANTIA_LAUNCH : _apiUrls.SAIDA_FABRICA_LAUNCH;
-            const today = new Date();
-            const ddmmaa = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getFullYear()).slice(-2)}`;
-            const todayStr = today.toLocaleDateString('pt-BR');
-            const saidasTodayCodes = new Set(
-                [..._allSaidasFabrica, ..._allSaidasGarantia]
-                    .filter(s => {
-                        const parsedDate = _utils.parsePtBrDate(s.dataPedido);
-                        return parsedDate && parsedDate.toLocaleDateString('pt-BR') === todayStr;
-                    })
-                    .map(s => s.orderCode)
-            );
-            const nextSequence = saidasTodayCodes.size + 1;
-            const requisitionCode = `${ddmmaa}-${nextSequence}`;
-
-            const confirmationMessage = `
-               <p>Confirmar o lançamento de <b>${itemsToLaunch.length}</b> itens para <b>${type.charAt(0).toUpperCase() + type.slice(1)}</b>?</p>
-               <p class="mt-2">Será gerada a requisição de saída: <b>${requisitionCode}</b>.</p>
-               <div class="mt-4 text-left">
-                   <label for="saida-responsavel-input" class="block text-sm font-medium text-gray-700">Responsável:</label>
-                   <input type="text" id="saida-responsavel-input" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Nome do responsável">
-               </div>
-           `;
-            const confirmed = await _utils.showConfirmationModal("Confirmar Lançamento de Saída", confirmationMessage);
-            if (!confirmed) return false; // Adicionado retorno
-
-            const responsavel = document.getElementById('saida-responsavel-input')?.value.trim() || '';
-            if (!responsavel) {
-                _utils.showMessageModal("Campo Obrigatório", "Por favor, preencha o nome do responsável.");
-                return false; // Adicionado retorno
-            }
-
-            const todayForPayload = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
-            const payloadData = itemsToLaunch.map(item => ({
-                requisicao: requisitionCode, codigo_service: item.product.codigo || '', codigo_mks_equipamentos: '',
-                descricao: item.product.descricao || '', localizacao: item.product.localizacao || '', quantidade: item.quantity,
-                situacao: 'Pendente', data_pedido: todayForPayload, tipo: type === 'garantia' ? 'Garantia' : 'Fábrica', data_envio: '', observacao: [], responsavel: responsavel
-            }));
-
-            _utils.toggleLoading(true, "Processando lançamento...");
-            try {
-                const response = await fetch(apiUrl, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: payloadData }) });
-                if (!response.ok) { const errorText = await response.text(); throw new Error(`Erro na API (Status: ${response.status}): ${errorText}`); }
-                await response.json(); // Apenas consome a resposta, já que o processamento será local
-    
-                // *** INÍCIO DAS ALTERAÇÕES PRINCIPAIS ***
-
-                // 1. Criar o novo objeto de saída localmente
-                const newSaida = {
-                    orderCode: requisitionCode, dataPedido: payloadData[0].data_pedido, totalItems: payloadData.length, totalAtendido: 0, totalPendente: payloadData.length,
-                    rawItems: payloadData.map(item => ({
-                        orderCode: item.requisicao, codigoService: item.codigo_service, descricao: item.descricao, localizacao: item.localizacao, quantidadePedido: item.quantidade, situacao: 'pendente', dataPedido: item.data_pedido, dataConclusao: null, observacao: [], responsavel: item.responsavel, requisitionType: type === 'garantia' ? 'saidas-garantia' : 'saidas-fabrica'
-                    }))
-                };
-                
-                // 2. Adicionar o novo objeto à lista correta
-                if(type === 'garantia') _allSaidasGarantia.push(newSaida); else _allSaidasFabrica.push(newSaida);
-    
-                // 3. Debitar o estoque dos produtos na lista local
-                itemsToLaunch.forEach(item => {
-                    if (item.product) {
-                        const currentStock = parseFloat(String(item.product.estoque || '0').replace(',', '.')) || 0;
-                        const quantityToDebit = parseFloat(String(item.quantity || '0').replace(',', '.')) || 0;
-                        item.product.estoque = currentStock - quantityToDebit;
-                    }
-                });
-    
-                // 4. Exibir mensagem de sucesso e limpar a seleção
-                _utils.showMessageModal("Sucesso!", `Saída para ${type} lançada com a requisição <b>${requisitionCode}</b>.`);
-                clearSelection(); 
-                _saidaReportQuantities.clear();
-                
-                // 5. Mudar para a página de diagnóstico, que será automaticamente atualizada.
-                _utils.showPage('overview-saidas');
-                
-                return true; // Retorna sucesso
-                
-                // *** FIM DAS ALTERAÇÕES PRINCIPAIS ***
-
-            } catch (error) { 
-                _utils.showMessageModal("Erro no Lançamento", `Falha ao lançar saída: ${error.message}.`);
-                return false; // Retorna falha
-            } finally { 
-                _utils.toggleLoading(false);
-            }
+        if (itemsToLaunch.length === 0) {
+            _utils.showMessageModal("Nenhum Item", "Por favor, defina a quantidade para ao menos um item.");
+            return false;
         }
-        async function _handleLaunchSaida(type) {
-            const itemsToLaunch = Array.from(_saidaReportQuantities.entries())
-                .filter(([productId, qty]) => qty > 0)
-                .map(([productId, qty]) => {
-                    const product = _allProducts.find(p => p.id === productId);
-                    return { product, quantity: qty };
-                });
 
-            if (itemsToLaunch.length === 0) {
-                _utils.showMessageModal("Nenhum Item", "Por favor, defina a quantidade para ao menos um item.");
-                return false; // Adicionado retorno
-            }
+        const itemsWithInsufficientStock = itemsToLaunch
+            .filter(item => item.quantity > item.product.estoque)
+            .map(item => item.product.descricao);
 
-            const itemsWithInsufficientStock = itemsToLaunch
-                .filter(item => item.quantity > item.product.estoque)
-                .map(item => item.product.descricao);
-
-            if (itemsWithInsufficientStock.length > 0) {
-                const confirmationMessage = `
-                 <p class="mb-2">Os seguintes itens têm quantidade de saída maior que o estoque:</p>
-                 <ul class="list-disc list-inside text-left mb-4">${itemsWithInsufficientStock.map(name => `<li>${name}</li>`).join('')}</ul>
-                 <p>Deseja continuar mesmo assim?</p>`;
-                const confirmed = await _utils.showConfirmationModal("Estoque Insuficiente", confirmationMessage);
-                if (!confirmed) return false; // Adicionado retorno
-            }
-
-            const apiUrl = type === 'garantia' ? _apiUrls.SAIDA_GARANTIA_LAUNCH : _apiUrls.SAIDA_FABRICA_LAUNCH;
-            const today = new Date();
-            const ddmmaa = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getFullYear()).slice(-2)}`;
-            const todayStr = today.toLocaleDateString('pt-BR');
-            const saidasTodayCodes = new Set(
-                [..._allSaidasFabrica, ..._allSaidasGarantia]
-                    .filter(s => {
-                        const parsedDate = _utils.parsePtBrDate(s.dataPedido);
-                        return parsedDate && parsedDate.toLocaleDateString('pt-BR') === todayStr;
-                    })
-                    .map(s => s.orderCode)
-            );
-            const nextSequence = saidasTodayCodes.size + 1;
-            const requisitionCode = `${ddmmaa}-${nextSequence}`;
-
+        if (itemsWithInsufficientStock.length > 0) {
             const confirmationMessage = `
-               <p>Confirmar o lançamento de <b>${itemsToLaunch.length}</b> itens para <b>${type.charAt(0).toUpperCase() + type.slice(1)}</b>?</p>
-               <p class="mt-2">Será gerada a requisição de saída: <b>${requisitionCode}</b>.</p>
-               <div class="mt-4 text-left">
-                   <label for="saida-responsavel-input" class="block text-sm font-medium text-gray-700">Responsável:</label>
-                   <input type="text" id="saida-responsavel-input" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Nome do responsável">
-               </div>
-           `;
-            const confirmed = await _utils.showConfirmationModal("Confirmar Lançamento de Saída", confirmationMessage);
-            if (!confirmed) return false; // Adicionado retorno
+             <p class="mb-2">Os seguintes itens têm quantidade de saída maior que o estoque:</p>
+             <ul class="list-disc list-inside text-left mb-4">${itemsWithInsufficientStock.map(name => `<li>${name}</li>`).join('')}</ul>
+             <p>Deseja continuar mesmo assim?</p>`;
+            const confirmed = await _utils.showConfirmationModal("Estoque Insuficiente", confirmationMessage);
+            if (!confirmed) return false;
+        }
 
-            const responsavel = document.getElementById('saida-responsavel-input')?.value.trim() || '';
-            if (!responsavel) {
-                _utils.showMessageModal("Campo Obrigatório", "Por favor, preencha o nome do responsável.");
-                return false; // Adicionado retorno
-            }
+        const today = new Date();
+        const ddmmaa = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getFullYear()).slice(-2)}`;
+        const todayStr = today.toLocaleDateString('pt-BR');
+        const saidasTodayCodes = new Set(
+            [..._allSaidasFabrica, ..._allSaidasGarantia, ..._allSaidasSanai]
+                .filter(s => {
+                    const parsedDate = _utils.parsePtBrDate(s.dataPedido);
+                    return parsedDate && parsedDate.toLocaleDateString('pt-BR') === todayStr;
+                })
+                .map(s => s.orderCode)
+        );
+        const nextSequence = saidasTodayCodes.size + 1;
+        const requisitionCode = `${ddmmaa}-${nextSequence}`;
 
-            const todayForPayload = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
-            const payloadData = itemsToLaunch.map(item => ({
-                requisicao: requisitionCode, codigo_service: item.product.codigo || '', codigo_mks_equipamentos: '',
-                descricao: item.product.descricao || '', localizacao: item.product.localizacao || '', quantidade: item.quantity,
-                situacao: 'Pendente', data_pedido: todayForPayload, tipo: type === 'garantia' ? 'Garantia' : 'Fábrica', data_envio: '', observacao: [], responsavel: responsavel
-            }));
+        const confirmationMessage = `
+           <p>Confirmar o lançamento de <b>${itemsToLaunch.length}</b> itens para <b>${cfg.label}</b>?</p>
+           <p class="mt-2">Será gerada a requisição de saída: <b>${requisitionCode}</b>.</p>
+           <div class="mt-4 text-left">
+               <label for="saida-responsavel-input" class="block text-sm font-medium text-gray-700">Responsável:</label>
+               <input type="text" id="saida-responsavel-input" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Nome do responsável">
+           </div>
+       `;
+        const confirmed = await _utils.showConfirmationModal("Confirmar Lançamento de Saída", confirmationMessage);
+        if (!confirmed) return false;
 
-            _utils.toggleLoading(true, "Processando lançamento...");
-            try {
-                const response = await fetch(apiUrl, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: payloadData }) });
-                if (!response.ok) { const errorText = await response.text(); throw new Error(`Erro na API (Status: ${response.status}): ${errorText}`); }
-                await response.json(); // Apenas consome a resposta, já que o processamento será local
-    
-                // *** INÍCIO DAS ALTERAÇÕES PRINCIPAIS ***
+        const responsavel = document.getElementById('saida-responsavel-input')?.value.trim() || '';
+        if (!responsavel) {
+            _utils.showMessageModal("Campo Obrigatório", "Por favor, preencha o nome do responsável.");
+            return false;
+        }
 
-                // 1. Criar o novo objeto de saída localmente
-                const newSaida = {
-                    orderCode: requisitionCode, dataPedido: payloadData[0].data_pedido, totalItems: payloadData.length, totalAtendido: 0, totalPendente: payloadData.length,
-                    rawItems: payloadData.map(item => ({
-                        orderCode: item.requisicao, codigoService: item.codigo_service, descricao: item.descricao, localizacao: item.localizacao, quantidadePedido: item.quantidade, situacao: 'pendente', dataPedido: item.data_pedido, dataConclusao: null, observacao: [], responsavel: item.responsavel, requisitionType: type === 'garantia' ? 'saidas-garantia' : 'saidas-fabrica'
-                    }))
-                };
-                
-                // 2. Adicionar o novo objeto à lista correta
-                if(type === 'garantia') _allSaidasGarantia.push(newSaida); else _allSaidasFabrica.push(newSaida);
-    
-                // 3. Debitar o estoque dos produtos na lista local
-                itemsToLaunch.forEach(item => {
-                    if (item.product) {
-                        const currentStock = parseFloat(String(item.product.estoque || '0').replace(',', '.')) || 0;
-                        const quantityToDebit = parseFloat(String(item.quantity || '0').replace(',', '.')) || 0;
-                        item.product.estoque = currentStock - quantityToDebit;
-                    }
-                });
-    
-                // 4. Exibir mensagem de sucesso e limpar a seleção
-                _utils.showMessageModal("Sucesso!", `Saída para ${type} lançada com a requisição <b>${requisitionCode}</b>.`);
-                clearSelection(); 
-                
-                // 5. Atualizar a UI do diagnóstico
-                if (typeof _utils.renderSaidaOverviewPage === 'function') {
-                    _utils.renderSaidaOverviewPage();
+        const todayForPayload = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+        const payloadData = itemsToLaunch.map(item => ({
+            requisicao: requisitionCode,
+            codigo_service: item.product.codigo || '',
+            codigo_mks_equipamentos: '',
+            descricao: item.product.descricao || '',
+            localizacao: item.product.localizacao || '',
+            quantidade: item.quantity,
+            situacao: 'Pendente',
+            data_pedido: todayForPayload,
+            tipo: cfg.tipoPlanilha,
+            data_envio: '',
+            observacao: [],
+            responsavel: responsavel
+        }));
+
+        _utils.toggleLoading(true, "Processando lançamento...");
+        try {
+            const response = await fetch(cfg.apiUrl, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: payloadData }) });
+            if (!response.ok) { const errorText = await response.text(); throw new Error(`Erro na API (Status: ${response.status}): ${errorText}`); }
+            await response.json();
+
+            const newSaida = {
+                orderCode: requisitionCode,
+                dataPedido: payloadData[0].data_pedido,
+                totalItems: payloadData.length,
+                totalAtendido: 0,
+                totalPendente: payloadData.length,
+                rawItems: payloadData.map(item => ({
+                    orderCode: item.requisicao,
+                    codigoService: item.codigo_service,
+                    descricao: item.descricao,
+                    localizacao: item.localizacao,
+                    quantidadePedido: item.quantidade,
+                    situacao: 'pendente',
+                    dataPedido: item.data_pedido,
+                    dataConclusao: null,
+                    observacao: [],
+                    responsavel: item.responsavel,
+                    requisitionType: cfg.reqType
+                }))
+            };
+
+            cfg.targetList.push(newSaida);
+
+            itemsToLaunch.forEach(item => {
+                if (item.product) {
+                    const currentStock = parseFloat(String(item.product.estoque || '0').replace(',', '.')) || 0;
+                    const quantityToDebit = parseFloat(String(item.quantity || '0').replace(',', '.')) || 0;
+                    item.product.estoque = currentStock - quantityToDebit;
                 }
-                _saidaReportQuantities.clear();
-                
-                // 5. Mudar para a página de diagnóstico, que será automaticamente atualizada.
-                _utils.showPage('overview-saidas');
-                
-                return true; // Retorna sucesso
-                
-                // *** FIM DAS ALTERAÇÕES PRINCIPAIS ***
+            });
 
-            } catch (error) { 
-                _utils.showMessageModal("Erro no Lançamento", `Falha ao lançar saída: ${error.message}.`);
-                return false; // Retorna falha
-            } finally { 
-                _utils.toggleLoading(false);
+            _utils.showMessageModal("Sucesso!", `Saída para ${cfg.label} lançada com a requisição <b>${requisitionCode}</b>.`);
+            clearSelection();
+
+            if (typeof _utils.renderSaidaOverviewPage === 'function') {
+                _utils.renderSaidaOverviewPage();
             }
-        }
+            _saidaReportQuantities.clear();
+            _utils.showPage('overview-saidas');
 
+            return true;
+        } catch (error) {
+            _utils.showMessageModal("Erro no Lançamento", `Falha ao lançar saída: ${error.message}.`);
+            return false;
+        } finally {
+            _utils.toggleLoading(false);
+        }
+    }
 
     // --- Funções Públicas ---
 
@@ -292,6 +198,7 @@ export const SaidaItens = (function() {
         _allProducts = config.allProducts;
         _allSaidasGarantia = config.allSaidasGarantia;
         _allSaidasFabrica = config.allSaidasFabrica;
+        _allSaidasSanai = config.allSaidasSanai || [];
         _selectedSaidaItems = config.selectedSaidaItems;
         _saidaReportQuantities = config.saidaReportQuantities;
         _dom = config.dom;
